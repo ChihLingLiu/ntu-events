@@ -1,0 +1,9 @@
+data/
+__pycache__/
+*.pyc
+.DS_Store
+*.sqlite3*
+behavior
+behavior.*
+*.zip
+!demo-backup.zip
