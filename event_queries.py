@@ -6,12 +6,13 @@ import json
 # Counts use separate indexed subqueries so an event's categories and favorites
 # never multiply its registration count.
 EVENT_SELECT = """
-SELECT e.*, u.user_name AS creator_name, o.organization_name, v.venue_name, v.address,
+SELECT e.*, COALESCE(h.host_alias,u.user_name) AS creator_name, h.host_alias, o.organization_name, v.venue_name, v.address,
+       EXISTS(SELECT 1 FROM event_audience a WHERE a.event_id=e.event_id) AS members_only,
        (SELECT COUNT(*) FROM registration r WHERE r.event_id=e.event_id
           AND r.status='Confirmed') AS confirmed_count,
        (SELECT COUNT(*) FROM favorite f WHERE f.event_id=e.event_id) AS favorite_count,
        (SELECT COUNT(*) FROM favorite f WHERE f.event_id=e.event_id
-          AND f.created_at >= :week_start) AS recent_favorites,
+          AND f.created_at >= :week_start AND f.created_at <= :window_end) AS recent_favorites,
        recent_views(e.event_id) AS view_count,
        EXISTS(SELECT 1 FROM favorite f WHERE f.event_id=e.event_id
           AND f.user_id=:uid) AS is_favorite,
@@ -20,6 +21,7 @@ SELECT e.*, u.user_name AS creator_name, o.organization_name, v.venue_name, v.ad
        (SELECT registered_at FROM registration r WHERE r.event_id=e.event_id
           AND r.user_id=:uid) AS registered_at
 FROM event e JOIN user_account u ON u.user_id=e.created_by
+LEFT JOIN event_host h ON h.event_id=e.event_id
 LEFT JOIN organization o ON o.organization_id=e.organization_id
 LEFT JOIN venue v ON v.venue_id=e.venue_id
 """
@@ -53,7 +55,11 @@ def select_events(conn, user, params, where, order="e.event_id", limit=""):
         event["categories"] = category_map[event["event_id"]]
         event["is_favorite"] = bool(event["is_favorite"])
         event["can_manage"] = can_manage(user, event)
-        event["popularity_score"] = event["view_count"] + event["recent_favorites"]
+        event["members_only"] = bool(event["members_only"])
+        event["audience_eligible"] = not event["members_only"] or bool(user and any(
+            o["organization_id"] == event["organization_id"] and o["status"] == "Approved" for o in user["organizations"]))
+        event["is_creator"] = bool(user and event["created_by"] == user["user_id"])
+        event["popularity_score"] = None if event["view_count"] is None else event["view_count"] + params["favorite_weight"] * event["recent_favorites"]
     return rows
 
 
@@ -104,5 +110,21 @@ def reports(conn, view_counts):
         LEFT JOIN reg ON reg.user_id=u.user_id LEFT JOIN fav ON fav.user_id=u.user_id
         ORDER BY COALESCE(reg.n,0)+COALESCE(fav.n,0) DESC,u.user_id LIMIT 30
     """)
-    return dict(category_stats=category_stats, organization_stats=organization_stats,
+    cancellation_stats = rows("""
+        SELECT e.event_id,e.title,COUNT(r.registration_id) total,
+          COALESCE(SUM(r.status='Confirmed'),0) confirmed,
+          COALESCE(SUM(r.status='Cancelled'),0) cancelled,
+          COALESCE(1.0*SUM(r.status='Cancelled')/NULLIF(COUNT(r.registration_id),0),0) cancelled_rate
+        FROM event e LEFT JOIN registration r USING(event_id)
+        WHERE e.registration_type='Internal'
+        GROUP BY e.event_id ORDER BY cancelled_rate DESC,e.event_id
+    """)
+    monthly_stats = rows("""
+        SELECT substr(r.registered_at,1,7) month,COUNT(*) total,
+          SUM(r.status='Confirmed') confirmed,SUM(r.status='Cancelled') cancelled
+        FROM registration r JOIN event e USING(event_id)
+        WHERE e.registration_type='Internal'
+        GROUP BY substr(r.registered_at,1,7) ORDER BY month DESC
+    """)
+    return dict(cancellation_stats=cancellation_stats, monthly_stats=monthly_stats, category_stats=category_stats, organization_stats=organization_stats,
                 capacity_stats=capacity_stats, activity_summary=activity_summary)

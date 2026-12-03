@@ -6,6 +6,7 @@ import os
 import random
 import secrets
 import sqlite3
+from migrations import migrate, supported_version
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -61,12 +62,12 @@ def _people(con, anchor):
     con.executemany("INSERT INTO role VALUES(?,?)", [(1, "User"), (2, "Admin")])
     con.execute("INSERT INTO user_role SELECT user_id,1 FROM user_account")
     con.execute("INSERT INTO user_role VALUES(3,2)")
-    con.executemany("INSERT INTO organization VALUES(?,?,?,?,?)", [
-        (1, "校園策展小組", "學生自組的跨領域活動團隊。", joined, "Approved"),
-        (2, "日常觀察社", "以散步與攝影記錄臺大生活。", joined, "Approved"),
-        (3, "永續生活讀書會", "校園永續議題交流與實作。", joined, "Pending"),
+    con.executemany("INSERT INTO organization(organization_id,organization_name,description,created_at,status) VALUES(?,?,?,?,?)", [
+        (1, "台大管院學生會", "課程示範：管院學生活動組織，非官方授權帳號。", joined, "Approved"),
+        (2, "台大桌球隊", "課程示範：桌球練習與交流，非官方授權帳號。", joined, "Approved"),
+        (3, "吉他社", "課程示範：吉他練習與演出，非官方授權帳號。", joined, "Pending"),
     ])
-    con.executemany("INSERT INTO organization_member VALUES(?,?,?,?)", [
+    con.executemany("INSERT INTO organization_member(organization_id,user_id,member_role,joined_at) VALUES(?,?,?,?)", [
         (1, 2, "Manager", joined), (1, 1, "Member", joined), (2, 5, "Manager", joined),
         (3, 6, "Manager", joined),
     ])
@@ -182,14 +183,11 @@ def _seed(con):
 
 
 def init_db():
-    with closing(connect()) as con, con:
+    with closing(connect()) as con:
+        supported_version(con)
+        seeded = migrate(con, seed=_seed)
         con.execute("PRAGMA journal_mode=WAL")
-        # Lock before inspecting the seed marker so two startup processes cannot both seed.
-        con.executescript("BEGIN IMMEDIATE;\n" + (ROOT / "schema.sql").read_text(encoding="utf-8"))
-        if con.execute("PRAGMA user_version").fetchone()[0] == 0:
-            _seed(con)
-            con.execute("ANALYZE")
-            con.execute("PRAGMA user_version=1")
+        return seeded
 
 
 if __name__ == "__main__":
