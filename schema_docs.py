@@ -2,6 +2,7 @@
 import hashlib
 import sqlite3
 from pathlib import Path
+from migrations import canonical_schema
 
 ROOT = Path(__file__).resolve().parent
 
@@ -11,6 +12,12 @@ def foreign_keys(con, table):
     for row in con.execute(f'PRAGMA foreign_key_list("{table}")'):
         groups.setdefault(row[0], []).append(row)
     return [sorted(rows, key=lambda r: r[1]) for rows in groups.values()]
+
+
+def referenced_columns(con, group):
+    # REFERENCES parent without a column list implicitly targets the parent's PK.
+    parent_pk = sorted((r[5], r[1]) for r in con.execute(f'PRAGMA table_info("{group[0][2]}")') if r[5])
+    return [r[4] if r[4] is not None else parent_pk[i][1] for i, r in enumerate(group)]
 
 
 def unique_keys(con, table, columns):
@@ -24,13 +31,13 @@ def unique_keys(con, table, columns):
 
 
 def render():
-    ddl = '\n'.join((ROOT / f).read_text() for f in ('schema.sql', 'integrity.sql'))
+    ddl = canonical_schema()
     con = sqlite3.connect(':memory:')
     try:
         con.executescript(ddl)
         tables = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
         out = ['# 實際 Schema 與資料字典', '',
-               '由 `python3 schema_docs.py` 從 schema.sql／integrity.sql 在記憶體重建後產生，不讀寫使用中的資料庫。',
+               '由 `python3 schema_docs.py` 從 schema.sql／integrity.sql／integrity_v5.sql 在記憶體重建後產生，不讀寫使用中的資料庫。',
                '', 'DDL SHA-256: `' + hashlib.sha256(ddl.encode()).hexdigest() + '`', '',
                '## 關聯圖', '', '此圖表示實體資料表、欄位及 FK 基數；選用關聯以零或一表示父端。', '', '```mermaid', 'erDiagram']
         for table in tables:
@@ -56,7 +63,7 @@ def render():
             out += ['', '| FK 欄位 | 參照表 | DELETE | UPDATE |', '|---|---|---|---|']
             for group in foreign_keys(con, table):
                 fk = group[0]
-                out.append(f'| {", ".join(f[3] for f in group)} | {fk[2]}({", ".join(f[4] for f in group)}) | {fk[6]} | {fk[5]} |')
+                out.append(f'| {", ".join(f[3] for f in group)} | {fk[2]}({", ".join(referenced_columns(con, group))}) | {fk[6]} | {fk[5]} |')
             indexes = con.execute(f'PRAGMA index_list("{table}")').fetchall()
             out += ['', '索引（包含主鍵／唯一鍵自動索引）：']
             for idx in indexes:

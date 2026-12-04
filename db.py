@@ -23,6 +23,8 @@ def connect():
     con = sqlite3.connect(directory / "events.sqlite3", timeout=10)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
+    # SQLite REPLACE executes implicit DELETE triggers only in recursive mode.
+    con.execute("PRAGMA recursive_triggers = ON")
     return con
 
 

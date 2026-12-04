@@ -7,6 +7,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 import db
+from migrations import SCHEMA_VERSION
 
 ROOT = Path(__file__).parent
 NEW_TABLES = {'organization_application', 'membership_application',
@@ -41,8 +42,39 @@ class Phase1Tests(unittest.TestCase):
         with closing(db.connect()) as c:
             names = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             self.assertTrue(NEW_TABLES <= names, NEW_TABLES - names)
-            self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0], 4)
+            self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0], SCHEMA_VERSION)
             self.assertIn('status', [r[1] for r in c.execute('PRAGMA table_info(organization_member)')])
+
+    def test_v4_additive_upgrade_preserves_all_rows_and_schema(self):
+        with closing(db.connect()) as c, c:
+            c.executescript((ROOT/'schema.sql').read_text() + '\n' + (ROOT/'integrity.sql').read_text())
+            db._seed(c)
+            from migrations import _baseline
+            _baseline(c)
+            c.execute('CREATE VIEW custom_v4 AS SELECT event_id FROM event')
+            c.execute('PRAGMA user_version=4')
+            before = self.snapshot(c)
+        db.init_db(); db.init_db()
+        with closing(db.connect()) as c:
+            self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0], SCHEMA_VERSION)
+            self.assertEqual(self.snapshot(c), before)
+            self.assertEqual(c.execute('SELECT count(*) FROM custom_v4').fetchone()[0], 136)
+            self.assertFalse(c.execute('PRAGMA foreign_key_check').fetchall())
+            self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
+            self.assertEqual(c.execute('PRAGMA foreign_keys').fetchone()[0], 1)
+
+    def test_v4_missing_required_guard_rolls_back_upgrade(self):
+        with closing(db.connect()) as c, c:
+            c.executescript((ROOT/'schema.sql').read_text() + '\n' + (ROOT/'integrity.sql').read_text())
+            c.execute('DROP TRIGGER membership_preserve')
+            c.execute('PRAGMA user_version=4')
+            before = self.snapshot(c)
+        with self.assertRaisesRegex(ValueError, 'membership_preserve'):
+            db.init_db()
+        with closing(db.connect()) as c:
+            self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0], 4)
+            self.assertEqual(self.snapshot(c), before)
+            self.assertIsNone(c.execute("SELECT 1 FROM sqlite_master WHERE name='account_preserve'").fetchone())
 
     def test_future_version_rejected_without_changes(self):
         self.legacy()
@@ -63,7 +95,7 @@ class Phase1Tests(unittest.TestCase):
                     before = self.snapshot(c)
                 db.init_db(); db.init_db()
                 with closing(db.connect()) as c:
-                    self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0], 4)
+                    self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0], SCHEMA_VERSION)
                     for name, (columns, rows) in before.items():
                         cols = ','.join('"'+x+'"' for x in columns)
                         self.assertEqual(rows, [tuple(r) for r in c.execute(f'SELECT {cols} FROM "{name}" ORDER BY rowid')])
@@ -245,6 +277,37 @@ class Phase1IntegrityTests(unittest.TestCase):
         self.c.execute("UPDATE event SET status='Cancelled' WHERE event_id=1")
         self.insert('event_cancellation',**values)
         with self.assertRaises(sqlite3.IntegrityError): self.c.execute('DELETE FROM event_cancellation WHERE event_id=1')
+
+    def test_business_history_soft_delete_policy(self):
+        # Use otherwise unreferenced records so FK RESTRICT alone cannot pass the test.
+        uid = self.insert('user_account', user_name='Unused', email='unused@test.example',
+                          password_hash='!', created_at='2026-12-01T00:00:00')
+        oid = self.insert('organization', organization_name='Unused', status='Pending',
+                          created_at='2026-12-01T00:00:00')
+        rid = self.insert('organization_request', user_id=uid, organization_name='Unused request',
+                          reason='test', created_at='2026-12-01T00:00:00')
+        self.c.execute("UPDATE organization_request SET status='Rejected',reviewed_at='2026-12-02T00:00:00',reviewed_by=3,review_note='test' WHERE request_id=?", (rid,))
+        for sql, ident in [('DELETE FROM user_account WHERE user_id=?',uid),
+                           ('DELETE FROM organization WHERE organization_id=?',oid),
+                           ('DELETE FROM organization_request WHERE request_id=?',rid),
+                           ('DELETE FROM event WHERE event_id=?',1),
+                           ('DELETE FROM registration WHERE registration_id=?',1)]:
+            with self.subTest(sql=sql), self.assertRaises(sqlite3.IntegrityError):
+                self.c.execute(sql,(ident,))
+        self.c.execute("UPDATE user_account SET account_status='Deactivated' WHERE user_id=?",(uid,))
+        self.c.execute("UPDATE organization SET status='Closed' WHERE organization_id=?",(oid,))
+        self.c.execute("UPDATE event SET status='Cancelled' WHERE event_id=1")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.c.execute('DELETE FROM event WHERE event_id=1')
+        self.c.execute('DELETE FROM favorite WHERE event_id=1')
+        self.assertEqual(self.c.execute('SELECT count(*) FROM favorite WHERE event_id=1').fetchone()[0],0)
+        draft = self.c.execute("SELECT event_id FROM event WHERE status='Draft' LIMIT 1").fetchone()[0]
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.c.execute('DELETE FROM event WHERE event_id=?',(draft,))
+        self.assertEqual(self.c.execute('PRAGMA recursive_triggers').fetchone()[0], 1)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.c.execute("INSERT OR REPLACE INTO user_account(user_id,user_name,email,password_hash,created_at) VALUES(?, 'replacement', 'unused@test.example', '!', '2026-12-01T00:00:00')", (uid,))
+        self.assertEqual(self.c.execute('SELECT account_status FROM user_account WHERE user_id=?',(uid,)).fetchone()[0], 'Deactivated')
 
     def test_every_foreign_key_action(self):
         tables = [r[0] for r in self.c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]

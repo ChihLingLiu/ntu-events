@@ -546,23 +546,23 @@ Final response to user: phase status, changes, actual tests, remaining issues an
 
 ## 16. Current Progress (Agent-maintained)
 
-Current phase: P0
+Current phase: P1 — Schema and Integrity (COMPLETED; stop here)
 
-Branch: TBD
+Branch: `feature/p1-schema-integrity` (local only)
 
-Baseline commit: TBD
+Baseline commit: `583091b` (`origin/feature/phase-0-audit` in supplied Git snapshot)
 
-Last updated: TBD
+Last updated: 2026-12-03
 
 ### Phase Status
 
 | Phase | Status |
 |---|---|
-| P0 Audit | TODO |
-| P1 Schema | TODO |
-| P2 Organization | TODO |
-| P3 Events/Registration | TODO |
-| P4 NoSQL | TODO |
+| P0 Audit | COMPLETED (existing audit evidence; verified against baseline) |
+| P1 Schema | COMPLETED |
+| P2 Organization | TODO (next; existing legacy functions retained) |
+| P3 Events/Registration | TODO (existing functions retained) |
+| P4 NoSQL | TODO (existing DBM retained) |
 | P5 Concurrency | TODO |
 | P6 Data Generation | TODO |
 | P7 Analytics | TODO |
@@ -571,33 +571,47 @@ Last updated: TBD
 
 ### Architecture and Relevant Paths
 
-TBD — populate during P0.
+- Python standard library HTTP backend (`server.py`, `api.py`), native frontend (`static/`), SQLite WAL (`db.py`), DBM behavior store (`analytics.py`); unchanged.
+- Schema v5: 19 relational tables, 34 FK constraints (35 FK columns). Canonical DDL: `schema.sql`, `integrity.sql`, `integrity_v5.sql`; versioned upgrade: `migrations.py`; membership/history helper: `memberships.py`.
+- P0 evidence: `docs/project-audit.md`, `docs/database-reliability.md`, `docs/organization-workflow.md`, baseline tests. The incoming AGENTS progress was all TODO despite existing audit and P1 code; reconciled against actual baseline rather than reimplementing.
 
 ### Existing Implementation and Gaps
 
-TBD — populate during P0.
+- Baseline already implemented v4: separate platform and scoped organization roles, three new application tables, membership history and cancellation metadata, PK/FK/UNIQUE/CHECK/status domains, explicit FK actions and atomic upgrades. Existing legacy APIs, event registration/capacity, favorites, analytics and backups retained. Initial regression: 79 executions passed.
+- Remaining P1 gaps found: core history could be hard-deleted by direct SQL; v4 startup validated columns only; generated schema reference failed on implicit PK targets and docs reflected older table counts.
 
 ### Completed Changes
 
-None recorded.
+- `integrity_v5.sql`: five BEFORE DELETE guards protect accounts, organizations, events, registrations and legacy organization applications. `db.py` enables recursive triggers so REPLACE cannot bypass these guards through application connections. Dispensable associations (e.g. favorites) retain existing behavior.
+- `migrations.py`: additive v4→v5 migration, supported legacy v1–v3→v5 path, required column/PK/FK metadata and named index/trigger definition validation for v4/v5, rollback on schema drift. No new table or API endpoint.
+- `test_phase1.py`: added v4 additive migration preservation/idempotency, missing-guard rollback, and direct SQL history/REPLACE/favorite checks; existing constraint/migration tests retained.
+- `schema_docs.py`: uses canonical DDL and resolves implicit FK target PK names; regenerated `docs/schema-reference.md` (ERD/data dictionary/DDL), `docs/referential-actions.md` (all 34 FK actions), updated `docs/database-design.md` (19-table normalization, exceptions), README upgrade/rollback instructions.
 
 ### Database Migrations
 
-None recorded.
+- v1/v2/v3→v5: existing transactional rebuild and row-copy mechanism retained, including v4 tables and v5 guards. Existing rows kept; historical membership baseline created only on these older versions or fresh seed. Duplicate normalized names or unexpected legacy schema refuse migration, not silently rewrite data.
+- v4→v5: only five additive DELETE triggers and user_version change inside a transaction; no table rebuild, reseed or duplicate baseline history. Required schema mismatch rolls back. v5 initialization is idempotent. Original `demo-backup.zip` unchanged (SHA-256 `a9ef0d29fa571d6d11498584378f509778ee05b196eee19de194ddbf2830e187`).
+- No live user database upgraded here: upload had no live `data/`; all checks used disposable fixtures/restored copies. Back up both stores and verify on a copy before upgrading a real deployment.
 
 ### Test Results
 
-Not verified.
+- Baseline `python3 -m unittest discover -v`: 79 executions, all passed.
+- Final `python3 -m unittest discover -v`: 82 executions, all passed, 47.146 s, Python 3.13 / SQLite 3.46.1 environment; `docs/tests-p1-final.txt` records output (includes pre-existing unclosed-connection ResourceWarnings, not failures). Counts are unittest executions; inherited cases may repeat.
+- Full suite includes legacy migration, constraints, HTTP/API, registration concurrency, backup/restore and new v5 regression. Supplemental real demo-backup restore: v1→v5, original 11 table counts unchanged; registrations 14,346→14,346; `integrity_check=ok`, `foreign_key_check=[]`, four baseline membership histories. Existing regression also compares legacy row values. Supplemental role check: same user Manager in organization 1, Member in organization 2, `is_admin=False`, then rolled back.
+- Schema generation rerun yielded identical SHA-256; `git diff --check` passed. Manual dual-browser UI, production migration and live database not tested.
 
 ### Design Decisions / Deviations
 
-None recorded.
+- Retain all 19 tables and existing identifiers/role names (Admin maps to Operator). Conditional unique indexes and snapshots/history redundancies documented; 3NF claims depend on stated functional dependencies, not inferred from sample rows.
+- Preserve all events including Draft: current editor can return published events to Draft and there is no reliable ever-published flag. This is deliberately stricter than only retaining published events; UI does not offer hard delete. Favorites remain physically removable.
+- Application SQLite connections enable FK and recursive triggers. External tools must enable both; DBA/schema tampering is outside this guarantee. Schema verification detects missing/changed named objects and key metadata, not every possible adversarial CHECK alteration. Equivalent but textually changed named definitions may require manual review.
+- Keep legacy role assignments and workflow compatibility; P1 verifies data-model isolation, not complete new Operator permission/business rules. Do not retroactively fabricate legacy review or cancellation history.
 
-### Blockers / Known Issues
+### Blockers / Known Issues and Next Actions
 
-None verified.
+- No blocker for starting P2 on the tested copy. P2 must implement section 5 creation/join/promotion/review/resignation/departure/closure services, atomic approvals, last effective Manager protection, state transitions, Operator separation and legacy endpoint compatibility. Existing request API is not proof that these new requirements are satisfied. P3 owns full event lifecycle/eligibility/registration flow updates. Other phases not executed.
+- Before a real migration, verify team branch has not diverged from snapshot `583091b`, back up and test restored copies. Remote state was not fetched; live database, real deployment and dual-browser demonstration are unverified. Address existing connection ResourceWarnings during appropriate regression work.
 
 ### Uncommitted Changes
 
-TBD.
-
+- Local branch `feature/p1-schema-integrity`; modified `AGENTS.md`, `README.md`, `db.py`, `migrations.py`, `schema_docs.py`, `test_phase1.py`, three database documentation files; new `integrity_v5.sql` and `docs/tests-p1-final.txt`. No commit, push or merge. Stop after P1.

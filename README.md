@@ -2,6 +2,20 @@
 
 資料庫管理 115-1 第 7 組專案。學生可以搜尋臺大活動、收藏、報名、取消報名或自行發起活動。主辦單位可授權成員發布活動、查看報名名單。平台管理員可維護分類與主辦單位、下架公告，並查詢報名、收藏與搜尋趨勢。
 
+## P1 Schema and Integrity（目前版本 v5）
+
+本次保留既有 P0/v4 的應用及 19 張表（34 個 FK 約束，含 1 個複合 FK），僅補強歷史刪除 guards、Migration 驗證、資料字典與交接。三類新申請表、成員歷史和活動取消附表已存在，但新 P2/P3 工作流程尚未開發。請以 [AGENTS.md](AGENTS.md) 的 Current Progress 及 [FK matrix](docs/referential-actions.md)、[Schema Reference](docs/schema-reference.md)、[Normalization](docs/database-design.md) 為目前版本依據；後文 v2/v3 敘述為歷史紀錄。
+
+### 保留既有資料的升級方式
+
+1. 先停止所有使用原 data 的服務；若使用自訂 `NTU_DATA_DIR`，備份和啟動必須指向同一資料夾。
+2. 使用 `python3 backup.py save before-v5.zip` 備份 SQLite 與 DBM（指定未存在的備份檔名）。不要把 ZIP 或程式副本直接覆蓋現有資料。
+3. 先以 `python3 backup.py restore before-v5.zip data-v5-check` 還原至全新資料夾，用 `NTU_DATA_DIR="$PWD/data-v5-check" python3 server.py --port 8766` 驗證副本，再停止副本服務。
+4. 驗證後才以原 data 啟動新版。v1–v3 原子遷移至 v5；v4 → v5 只新增 triggers，所有既有業務列維持原值。v5 重啟不再次遷移、不 reseed。失敗 rollback，遇 schema 漂移或資料衝突保留原庫並人工確認。
+5. 若需回復，停止服務，使用原版本程式搭配備份還原至全新資料夾；不要將舊程式直接指向已升級 v5 的資料庫。原備份保持不變。
+
+本階段驗證命令：`python3 -m unittest discover -v`（詳細結果見 `docs/tests-p1-final.txt`）；`python3 schema_docs.py` 從實際 DDL 產生資料字典和關聯圖，不接觸現用資料庫。
+
 ## 啟動
 
 在 macOS 或 Linux 安裝含 SQLite JSON 函式的 Python 3.10 以上版本，使用支援原生 dialog 的現代瀏覽器。專案只使用 Python 標準函式庫，網頁資源全部隨附。已在 macOS 和 Python 3.14 驗證。開啟終端機，進入存放本專案的 `ntu-events` 資料夾。
