@@ -511,6 +511,43 @@ def admin_overview(events):
     return result
 
 
+def protect_last_manager(conn, uid, organization_id=None):
+    """Check inside the request's write transaction, before removing authority."""
+    if conn.execute("""
+        SELECT 1 FROM organization_member m
+        JOIN organization o USING(organization_id)
+        JOIN user_account u USING(user_id)
+        WHERE m.user_id=? AND m.member_role='Manager' AND m.status='Active'
+          AND u.account_status='Active' AND o.status IN ('Approved','Closing')
+          AND (? IS NULL OR m.organization_id=?)
+          AND NOT EXISTS (
+            SELECT 1 FROM organization_member other
+            JOIN user_account account ON account.user_id=other.user_id
+            WHERE other.organization_id=m.organization_id AND other.user_id<>m.user_id
+              AND other.member_role='Manager' AND other.status='Active'
+              AND account.account_status='Active')
+        LIMIT 1
+    """, (uid, organization_id, organization_id)).fetchone():
+        raise ApiError(409, "此異動會移除組織最後一位有效負責人，請先由另一位成員升任負責人")
+
+
+def change_own_membership(conn, user, oid, action):
+    uid = user["user_id"]
+    membership = conn.execute("""
+        SELECT member_role FROM organization_member
+        WHERE organization_id=? AND user_id=? AND status='Active'
+    """, (oid, uid)).fetchone()
+    if not membership:
+        raise ApiError(409, "你目前不是此組織的有效成員")
+    role = membership["member_role"]
+    if action == "resign" and role != "Manager":
+        raise ApiError(403, "只有負責人可以辭任")
+    protect_last_manager(conn, uid, oid)
+    new_role, new_status = ("Member", "Active") if action == "resign" else (role, "Left")
+    set_membership(conn, oid, uid, new_role, new_status, uid)
+    return {"ok": True}
+
+
 def admin_member(conn, b, actor_id):
     org = number(b.get("organization_id"), "主辦單位")
     email = email_field(b)
@@ -743,6 +780,10 @@ def decide_application(conn, user, kind, ident, action, body):
 
 def route(events, method, path, query, body):
     conn, user = events.conn, events.user
+    match = re.fullmatch(r"/api/organizations/([0-9]{1,18})/membership/(resign|leave)", path)
+    if method == "POST" and match:
+        require_user(user)
+        return change_own_membership(conn, user, int(match[1]), match[2])
     if path == "/api/organization-applications" and method == "GET":
         require_user(user)
         return application_list(conn, user)
@@ -812,6 +853,8 @@ def route(events, method, path, query, body):
             status = enum(body, "account_status", ("Active", "Suspended", "Deactivated"))
             if uid == user["user_id"]:
                 raise ApiError(409, "不可停用目前管理員帳號")
+            if status == "Deactivated":
+                protect_last_manager(conn, uid)
             if not conn.execute("UPDATE user_account SET account_status=? WHERE user_id=?", (status, uid)).rowcount:
                 raise ApiError(404, "找不到帳號")
             return {"ok": True}

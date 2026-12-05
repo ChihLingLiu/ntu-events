@@ -110,3 +110,66 @@ class ApplicationTests(unittest.TestCase):
                 JOIN organization_member m USING(organization_id,user_id)
                 WHERE application_id=?""", (ident,)).fetchone()
             self.assertEqual(tuple(result), ("Approved", "Club", "Manager"))
+
+    def change_membership(self, uid, action):
+        return api.dispatch("POST", f"/api/organizations/1/membership/{action}",
+                            {}, {}, self.tokens[uid])[0]
+
+    def test_last_manager_cannot_resign_leave_or_be_deactivated(self):
+        with closing(db.connect()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            api.set_membership(conn, 1, 4, "Manager", "Active", 2)
+            # A suspended account does not count as another effective Manager.
+            conn.execute("UPDATE user_account SET account_status='Suspended' WHERE user_id=4")
+        for action in ("resign", "leave"):
+            with self.assertRaises(api.ApiError) as blocked:
+                self.change_membership(2, action)
+            self.assertEqual(blocked.exception.status, 409)
+        with self.assertRaises(api.ApiError) as blocked:
+            api.dispatch("POST", "/api/admin/accounts/status", {},
+                         {"user_id": 2, "account_status": "Deactivated"}, self.tokens[3])
+        self.assertEqual(blocked.exception.status, 409)
+        with closing(db.connect()) as conn:
+            row = conn.execute("""SELECT m.member_role,m.status,u.account_status
+                FROM organization_member m JOIN user_account u USING(user_id)
+                WHERE m.organization_id=1 AND m.user_id=2""").fetchone()
+            self.assertEqual(tuple(row), ("Manager", "Active", "Active"))
+
+    def test_simultaneous_departures_preserve_one_manager(self):
+        with closing(db.connect()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            api.set_membership(conn, 1, 4, "Manager", "Active", 2)
+        barrier = threading.Barrier(2, timeout=5)
+
+        def leave(uid):
+            barrier.wait()
+            try:
+                return self.change_membership(uid, "leave")
+            except api.ApiError as exc:
+                return exc.status
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = [pool.submit(leave, uid) for uid in (2, 4)]
+            self.assertEqual(sorted(job.result(timeout=10) for job in results), [200, 409])
+        with closing(db.connect()) as conn:
+            self.assertEqual([row[0] for row in conn.execute("""SELECT status
+                FROM organization_member WHERE organization_id=1 AND user_id IN (2,4)
+                ORDER BY status""")], ["Active", "Left"])
+            self.assertEqual(conn.execute("""SELECT count(*) FROM membership_history
+                WHERE organization_id=1 AND change_type='Left'""").fetchone()[0], 1)
+
+    def test_manager_can_resign_and_rejoin_as_member(self):
+        with closing(db.connect()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            api.set_membership(conn, 1, 4, "Manager", "Active", 2)
+        self.assertEqual(self.change_membership(4, "resign"), 200)
+        self.assertEqual(self.change_membership(4, "leave"), 200)
+        ident = self.submit_join()
+        self.post(2, f"/membership/{ident}/review", status="Approved")
+        with closing(db.connect()) as conn:
+            row = conn.execute("""SELECT member_role,status FROM organization_member
+                WHERE user_id=4 AND organization_id=1""").fetchone()
+            self.assertEqual(tuple(row), ("Member", "Active"))
+            history = conn.execute("""SELECT change_type FROM membership_history
+                WHERE user_id=4 AND organization_id=1 ORDER BY history_id""").fetchall()
+            self.assertEqual([row[0] for row in history], ["Joined", "Demoted", "Left", "Rejoined"])

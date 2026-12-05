@@ -247,7 +247,13 @@ function organizationPage(d){
     return [escapeHTML(r.organization_name),own?'本人':escapeHTML(r.applicant_name),
       detail.filter(Boolean).map(escapeHTML).join('<br>'),text(r.status),escapeHTML(r.review_note||'—'),controls];
   });
+  const membershipActions=(o)=>{
+    const action=(name,label)=>`<form data-membership-action="${name}" data-id="${numericId(o.organization_id)}"><button class="btn">${label}</button></form>`;
+    return (o.member_role==='Manager'?action('resign','辭任負責人'):'')+action('leave','退出組織');
+  };
   main.innerHTML=`<div class="section-head"><h1 class="page-title">組織申請</h1></div>
+  <section class="panel"><h2>我的組織</h2>${table(['組織','角色','操作'],
+    user.organizations.map(o=>[escapeHTML(o.organization_name),o.member_role==='Manager'?'負責人':'成員',membershipActions(o)]))}</section>
   ${user.is_admin?'':`
     <form id="application-create-form" class="panel stack">
       <h2>申請成立組織</h2>
@@ -484,6 +490,13 @@ async function clicked(b) {
 }
 async function submitted(form){
   const data=new FormData(form), payload=Object.fromEntries(data);
+  if(form.dataset.membershipAction){
+    const action=form.dataset.membershipAction;
+    const label=action==='resign'?'辭任負責人':'退出組織';
+    if(!window.confirm('確定要'+label+'？'))return;
+    await api('/organizations/'+numericId(form.dataset.id)+'/membership/'+action,'POST',{});
+    await refresh();notice('組織成員資格已更新');return;
+  }
   if(form.dataset.applicationAction){
     await api('/organization-applications/'+form.dataset.path+'/'+form.dataset.applicationAction,'POST',payload);
     await refresh();notice('申請狀態已更新');return;

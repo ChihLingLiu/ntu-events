@@ -621,3 +621,9 @@ Last updated: 2026-12-03
 - Status: implemented creation, joining, promotion, review and applicant withdrawal using the v5 application tables. Sections 5.3–5.4 remain pending.
 - The organization page uses the new application API. Operators review creation requests. Active Managers review membership requests for their own organization. Legacy endpoints and history remain available for compatibility.
 - The existing `BEGIN IMMEDIATE` request transaction covers application decisions, organization creation, membership and membership history. `test_p2_applications.py` exercises simultaneous approval, rollback after a failed history write, reviewer permissions, promotion, creation and withdrawal.
+
+### P2 increment — Membership changes (Section 5.3)
+
+- Members can leave and Managers can resign to Member or leave from the organization page. The existing membership service preserves history and reactivates the same row on approved rejoin.
+- The request write transaction serializes departures and protects the last effective Manager in approved or closing organizations. It also protects the existing account deactivation endpoint. Legacy forced suspension and administrative revocation remain available for moderation. There was no existing self-deactivation endpoint.
+- Added coverage for last-Manager checks, simultaneous departures, resignation and rejoining. Organization closure (Section 5.4) remains pending.
