@@ -546,11 +546,11 @@ Final response to user: phase status, changes, actual tests, remaining issues an
 
 ## 16. Current Progress (Agent-maintained)
 
-Current phase: P5 — Concurrency Verification (COMPLETED; stop here)
+Current phase: P6 — Data Generation (COMPLETED; stop here)
 
-Branch: `feature/p5-concurrency`
+Branch: `feature/p6-data-generation`
 
-Baseline commit: `1687f19` (same as local `develop`; clean at start)
+Baseline commit: `ec4d003` (clean at start)
 
 Last updated: 2026-12-06
 
@@ -564,17 +564,25 @@ Last updated: 2026-12-06
 | P3 Events/Registration | COMPLETED (integrated) |
 | P4 NoSQL | COMPLETED (integrated; DBM views, popularity ranking, date index) |
 | P5 Concurrency | COMPLETED |
-| P6 Data Generation | TODO |
+| P6 Data Generation | COMPLETED |
 | P7 Analytics | TODO |
 | P8 Optimization | TODO |
 | P9 Integration | TODO |
+
+### P6 verification and handoff
+
+- `generate_data.py` creates Small, Medium and Large in a new isolated directory. It uses schema v7, existing event and membership helpers, existing DBM records and the existing portable backup format. Validation in `p6_validation.py` checks SQLite integrity, business rules, as-of membership and every generated view before completion. Runtime entry points retain their normal defaults.
+- All three presets generated and verified. Large has 15,000 users, 153 organizations, 6,000 events, 15,000 memberships, 93,767 favorites, 204,195 registrations and 500,000 views. SQL integrity is OK, FK and business violations are zero. Two Large runs matched both logical fingerprints and SQL distributions. See `docs/p6-results.json` and `docs/p6-data-generation.md`.
+- Baseline 106/106 (81.607 s), P6 6/6 (4.231 s), regression 112/112 (89.935 s) including all 7 P5 cases. Small portable backup/restore and P4 ranking passed. Headless Chrome 158 on a Medium copy verified search, login, registration/cancellation, ranking and organization page; SQL confirmed cancellation.
+- P7 and P8 reference: `python3 generate_data.py --size large --seed 11507 --date 2026-12-06 --output p6-data/large`. Use Medium (`p6-data/medium`) for quick website/analytics iteration and copies of the fixed Large snapshot for measurements. Reference date is Taipei midnight. No P7/P8 queries or optimization changes. Large portable backup/restore and production deployment were outside the verified scope; Small portable round trip was tested.
+- Uncommitted changes: generator, validator, optional seed/storage inputs in `db.py`, `analytics.py`, `memberships.py`, P6 tests and evidence, README, Git ignore rules and this progress record. Generated datasets remain local and ignored. No commit, push, merge or branch switch.
 
 ### P5 verification and handoff
 
 - Existing P2/P3 transactions are retained. Each request has an independent SQLite connection. WAL permits snapshot reads, and `BEGIN IMMEDIATE` serializes writers before permission, capacity, application state and effective Manager checks. The connection context commits success and rolls back on exceptions. No runtime code or schema changes were required by the verified cases.
 - `test_p5_concurrency.py` injects a late history-write failure for creation approval and checks rollback, successful retry and duplicate rejection. T2–T4 and three event-related races hold a real HTTP request before commit, probe the competing connection for a real write-lock conflict, then check both responses and final database rows.
 - Baseline snapshot: 99 passed. P5 specialized: 7 passed. Full regression: 106 passed (82.626 s; Python 3.9.6, SQLite 3.51.0). Each P5 case uses a fresh temporary data directory. Two independent Chrome frontend sessions confirmed one last-seat winner, visible full feedback and successful handover after cancellation on one backend. SQL showed user 4 Cancelled and user 1 Confirmed. See `docs/p5-concurrency.md` and `docs/tests-p5-*.txt`.
-- P6 handoff: relational schema v7 and existing DBM interfaces are the starting point. Generate reproducible data in separate datasets and validate relationships and row counts during P6. Production migration/deployment, peak throughput and write timeout behavior were outside this verification. No P6 work started.
+- P6 handoff: relational schema v7 and existing DBM interfaces are the starting point. Generate reproducible data in separate datasets and validate relationships and row counts during P6. Production migration/deployment, peak throughput and write timeout behavior were outside this verification. No P6 work was started during P5.
 - Uncommitted changes: P5 tests, test output, concurrency/demo documentation, README and this progress record. No commit, push, merge or branch switch.
 
 ### P1 historical record

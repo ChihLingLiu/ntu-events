@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 
 def set_membership(con, organization_id, user_id, role, status, actor_id, *,
-                   membership_application_id=None, organization_application_id=None, legacy_request_id=None):
+                   membership_application_id=None, organization_application_id=None, legacy_request_id=None, at=None):
     if not con.in_transaction:
         raise ValueError('成員異動必須在寫入交易內執行')
     if role not in ('Member', 'Manager') or status not in ('Active', 'Left', 'Removed'):
@@ -24,7 +24,8 @@ def set_membership(con, organization_id, user_id, role, status, actor_id, *,
         kind = 'Promoted' if role == 'Manager' else 'Demoted'
     else:
         kind = status
-    at = datetime.now(timezone(timedelta(hours=8))).replace(tzinfo=None).isoformat(timespec='seconds')
+    if at is None:
+        at = datetime.now(timezone(timedelta(hours=8))).replace(tzinfo=None).isoformat(timespec='seconds')
     # A savepoint keeps the pair atomic even if a caller catches an IntegrityError.
     con.execute('SAVEPOINT membership_change')
     try:
