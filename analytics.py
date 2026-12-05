@@ -54,13 +54,13 @@ def _database(create=True):
             yield db
 
 
-def _visitor_key(visitor):
+def visitor_key(visitor):
     return hashlib.sha256(visitor.encode("utf-8")).hexdigest()
 
 
 def _put(db, kind, value, visitor, at):
     key = f"log/{at.isoformat(timespec='seconds')}/{uuid.uuid4().hex}"
-    db[key.encode()] = json.dumps([kind, value, _visitor_key(visitor)], ensure_ascii=False).encode()
+    db[key.encode()] = json.dumps([kind, value, visitor_key(visitor)], ensure_ascii=False).encode()
 
 
 def record_view(event_id, visitor):
@@ -76,7 +76,7 @@ def record_search(query, visitor):
             _put(db, "search", term, visitor, datetime.now(TAIPEI))
 
 
-def init_analytics(event_ids, allow_create=False):
+def init_analytics(event_ids, allow_create=False, user_ids=()):
     """Populate the first-run teaching dataset once, preserving subsequent use."""
     with _database(create=allow_create) as db:
         if db.get(b"seed/version") == b"1":
@@ -86,10 +86,11 @@ def init_analytics(event_ids, allow_create=False):
         rng = random.Random(11507)
         now = datetime.now(TAIPEI)
         ids = list(event_ids)
+        users = list(user_ids)
         if ids:
             for i in range(840):
                 at = now - timedelta(minutes=rng.randrange(1, 14 * 1440))
-                visitor = f"demo/{rng.randrange(90)}"
+                visitor = f"u:{rng.choice(users)}" if users else f"demo/{rng.randrange(90)}"
                 if i % 4:
                     _put(db, "view", rng.choice(ids), visitor, at)
                 else:
@@ -97,11 +98,12 @@ def init_analytics(event_ids, allow_create=False):
         db[b"seed/version"] = b"1"
 
 
-def window(days=RANKING_DAYS, at=None):
+def window(days=RANKING_DAYS, at=None, *, rolling=False):
     if type(days) is not int or not 1 <= days <= 365:
         raise ValueError("天數須為 1–365")
     end = at or datetime.now(TAIPEI)
-    first = (end - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    first = (end - timedelta(days=days) if rolling else
+             (end - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0))
     return first, end
 
 
@@ -144,8 +146,8 @@ def validate_log(rows):
             decode_record(key, raw)
 
 
-def _recent(days, at=None):
-    first, end = window(days, at)
+def _recent(days, at=None, *, rolling=False):
+    first, end = window(days, at, rolling=rolling)
     with _database(create=False) as db:
         if db.get(b"seed/version") != b"1":
             raise ValueError("行為資料庫版本標記缺失或不支援，請從完整備份還原")
@@ -159,10 +161,10 @@ def _recent(days, at=None):
     return first.date(), rows
 
 
-def unique_views(days=RANKING_DAYS, at=None):
+def unique_views(days=RANKING_DAYS, at=None, *, rolling=False, eligible=None):
     visitors = {}
-    for _, kind, event_id, person in _recent(days, at)[1]:
-        if kind == "view":
+    for _, kind, event_id, person in _recent(days, at, rolling=rolling)[1]:
+        if kind == "view" and (eligible is None or eligible(event_id, person)):
             visitors.setdefault(event_id, set()).add(person)
     return {event: len(people) for event, people in visitors.items()}
 

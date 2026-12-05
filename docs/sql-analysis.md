@@ -98,22 +98,14 @@ WITH reg AS (SELECT user_id,COUNT(*) n FROM registration WHERE status='Confirmed
 
 ### NoSQL 近期熱門與搜尋需求
 
+啟動系統後使用 `GET /api/events?sort=popular` 重現。API 將 SQLite 的有效帳號雜湊、活動建立者和在任組織負責人傳給 DBM 聚合的資格篩選，再使用 SQLite 函數 `recent_views(event_id)` 取得過去 168 小時去重數。以活動狀態、公開範圍、開始時間和主辦資格過濾 SQL 結果，再按 `recent_views(e.event_id) DESC, e.start_time, e.event_id` 分頁。實作見 `api.py` 的 `Events.recent_views` 和 `Events.browse`。
+
 ```python
 import analytics
-views = analytics.unique_views()  # 真正開啟 DBM、時間篩選、按 event_id 聚合 visitor hash set
-searches = analytics.search_terms(7)
-print(views, searches)
-```
 
-在資料目錄正確設定後，可使用 `python3 -c 'import analytics; print(analytics.unique_views()); print(analytics.search_terms(7))'`。同一 API 請求固定時間上下界，SQL 只取 Published 活動；`recent_views` 為連線上註冊的 Python SQLite 函數，不是 SQLite 內建函數。
-
-```sql
-SELECT e.event_id,
- recent_views(e.event_id) + :favorite_weight *
- (SELECT count(*) FROM favorite f WHERE f.event_id=e.event_id
-  AND f.created_at>=:week_start AND f.created_at<=:window_end) AS score
-FROM event e WHERE e.status='Published'
-ORDER BY score DESC,e.start_time DESC,e.event_id;
+# 營運者可另外查整體瀏覽分布和搜尋詞，含仍保留的舊行為紀錄。
+print(analytics.unique_views(7, rolling=True))
+print(analytics.search_terms(7))
 ```
 
 此分析可找近期曝光增加的活動；搜尋詞則揭露尚未報名者的需求。沒有把總歷史報名數除以 7 天瀏覽數冒充轉換率：目前沒有同窗訪客 cohort 的轉換報表，列為未完成。上述四項 SQL 加上 NoSQL 排行／搜尋已滿足至少五項分析，其中至少一項使用 NoSQL。

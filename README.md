@@ -58,7 +58,7 @@ python3 server.py
 瀏覽器載入 `static/` 中的 HTML、CSS 和 JavaScript，以同源 JSON API 與 `server.py` 溝通。每個請求取得獨立的 SQLite 連線，後端在交易內確認身分、權限與活動狀態，瀏覽器無須直接連接任何資料庫。
 
 - **交易資料。** [schema.sql](schema.sql) 定義計劃書中的 11 張表、主外鍵、索引與觸發器。例示資料包含 136 場活動（其中 1 場草稿）、14,346 筆報名和 9,509 筆收藏。3 場外部活動源自臺大官方公告，其餘活動及參與紀錄為課程模擬資料。各表筆數、抽樣方式與來源見 [DATA.md](DATA.md)。
-- **行為資料。** [analytics.py](analytics.py) 使用獨立的 DBM 鍵值資料庫。首次使用時依 Python 可用模組選擇 GDBM 或 dbm.dumb；後續沿用資料原有格式。每筆瀏覽或搜尋以時間和隨機識別碼為鍵，以 JSON 保存行為種類、活動編號或搜尋詞，以及雜湊後的訪客識別碼。初始有 630 筆模擬瀏覽與 210 筆模擬搜尋。熱門分數為臺北時間最近 7 個曆日內，各活動的不重複瀏覽者數加上同期仍有效的收藏數。背景名額同步不計入瀏覽。
+- **行為資料。** [analytics.py](analytics.py) 使用獨立的 DBM 鍵值資料庫。首次使用時依 Python 可用模組選擇 GDBM 或 dbm.dumb；後續沿用資料原有格式。每筆瀏覽或搜尋以時間和隨機識別碼為鍵，以 JSON 保存行為種類、活動編號或搜尋詞，以及雜湊後的訪客識別碼。初始有 630 筆模擬瀏覽與 210 筆模擬搜尋。熱門榜只列符合資格的公開、已發布且尚未開始的活動，依過去 168 小時內的不重複有效登入瀏覽者排序。原建立者與現任主辦組織負責人的瀏覽不計分；收藏數獨立呈現。背景名額同步不計入瀏覽。
 - **報名交易。** [api.py](api.py) 先執行 `BEGIN IMMEDIATE` 取得寫入權，再檢查活動、報名期間、現有紀錄與剩餘名額，最後提交交易。同時搶位的另一筆寫入會等候，隨後讀到前一筆已提交的結果。`UNIQUE(user_id,event_id)` 限制一人一場一筆報名。取消設為 Cancelled，重新報名更新原列。取消或下架活動會保留歷史資料。
 - **報表。** [event_queries.py](event_queries.py) 實作多表查詢與管理報表。分類分析先分別依活動彙總收藏及有效報名，再與分類對照表連接，避免直接連接兩張明細表造成重複計數。
 
@@ -95,10 +95,10 @@ NTU_DATA_DIR=restored-demo python3 server.py --port 8766
 環境設定（不需新增套件、資料庫帳密或外部服務）：
 
 ```sh
-NTU_DATA_DIR=local-demo NTU_RANKING_DAYS=7 NTU_FAVORITE_WEIGHT=1 python3 server.py
+NTU_DATA_DIR=local-demo python3 server.py
 ```
 
-`NTU_DATA_DIR` 指定 SQLite／DBM 目錄；`NTU_SEED_DATE=2026-11-28` 固定首次 seed 日期；排行榜天數 1–365、收藏權重 0–100。預設沿用 7 個臺北曆日與權重 1；要使用建議權重 3 可自行設定。NoSQL 故障時排行榜回傳 503，其他交易繼續服務，API 的 analytics_available=false 表示統計不可用。未來時間紀錄不計分。已結束但仍 Published 的活動保留入榜。
+`NTU_DATA_DIR` 指定 SQLite／DBM 目錄；`NTU_SEED_DATE=2026-11-28` 固定首次 SQL seed 日期。NoSQL 故障時排行榜回傳 503，其他交易繼續服務，API 的 `analytics_available=false` 表示統計不可用。舊備份保留原始紀錄；無法辨識為有效帳號的舊紀錄仍可供後台行為分析，熱門榜只計符合資格的登入瀏覽。
 
 報表可從管理後台操作，也可按 sql-analysis.md 執行唯讀查詢。DBM 沒有 SQL aggregation pipeline，實際查詢使用 Python 鍵值 API。現有 seed 會建立 14,346 筆報名，不需匯入私人資料。已存在資料不重複 seed。
 

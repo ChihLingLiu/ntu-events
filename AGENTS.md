@@ -650,3 +650,10 @@ Last updated: 2026-12-03
 
 - Operator accounts may browse and view attendee lists. The API rejects new or renewed platform registrations by Operators, and the event detail explains the restriction. Existing confirmed registrations may still be cancelled.
 - Regression coverage verifies the denied request does not take the last seat and a regular user can still register.
+
+### P4 increment — NoSQL popularity ranking
+
+- Authenticated event detail views remain in the portable DBM log. The popularity endpoint counts distinct eligible active accounts over a rolling 168-hour window, excludes creators and current organization Managers, filters public upcoming published events before pagination, and uses stable ties.
+- Legacy/anonymous behavior remains available for reports. Fresh demo logs reference synthetic or demo accounts; existing data is not reseeded.
+- DBM keys support record lookup but the rolling query scans the store. A persistent time-range secondary index is not implemented.
+- Tests cover actual writes, deduplication, window boundaries, eligibility, cancellation, pagination and analytics outage behavior.

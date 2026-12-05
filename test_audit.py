@@ -133,14 +133,13 @@ class AuditTests(PlatformTests):
     def test_ranking_score_boundaries_and_state(self):
         manager,path,_=self.create_event();eid=int(path.split('/')[-1])
         c=self.client().login('student');c.ok(path);c.ok(path)
-        first,end=analytics.window()
+        first,end=analytics.window(rolling=True)
         with closing(db.connect()) as con,con:
-            con.execute('INSERT INTO favorite VALUES(?,?,?)',(1,eid,api.stamp(first.replace(tzinfo=None))))
+            con.execute('INSERT INTO favorite VALUES(?,?,?)',(1,eid,api.stamp((first+timedelta(hours=1)).replace(tzinfo=None))))
             con.execute('INSERT INTO favorite VALUES(?,?,?)',(4,eid,api.stamp((end+timedelta(days=1)).replace(tzinfo=None))))
         e=c.ok(path+'?refresh=1')['event']
-        from settings import FAVORITE_WEIGHT
         self.assertEqual(e['view_count'],1);self.assertEqual(e['recent_favorites'],1)
-        self.assertEqual(e['popularity_score'],1+FAVORITE_WEIGHT)
+        self.assertEqual(e['popularity_score'],1)
         manager.ok(path+'/status','POST',{'status':'Draft'})
         result=c.ok('/api/events?sort=popular&page_size=100')['events']
         self.assertNotIn(eid,[row['event_id'] for row in result])
