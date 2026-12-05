@@ -8,7 +8,7 @@ import random
 import re
 import threading
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -28,6 +28,22 @@ except ImportError:
 
 TAIPEI = timezone(timedelta(hours=8))
 _mutex = threading.RLock()
+_DAY_INDEX_VERSION = b"index/day-version"
+_DAY_PREFIX = b"index/day/"
+
+
+def _day_key(at):
+    return _DAY_PREFIX + at.astimezone(TAIPEI).date().isoformat().encode()
+
+
+def _bucket(db, day):
+    try:
+        keys = json.loads(db.get(day, b"[]"))
+        if not isinstance(keys, list) or any(not isinstance(key, str) or not key.startswith("log/") for key in keys):
+            raise ValueError
+        return keys
+    except (ValueError, TypeError) as exc:
+        raise ValueError("行為日期索引損壞，請檢查備份") from exc
 
 
 @contextmanager
@@ -60,7 +76,21 @@ def visitor_key(visitor):
 
 def _put(db, kind, value, visitor, at):
     key = f"log/{at.isoformat(timespec='seconds')}/{uuid.uuid4().hex}"
-    db[key.encode()] = json.dumps([kind, value, visitor_key(visitor)], ensure_ascii=False).encode()
+    payload = json.dumps([kind, value, visitor_key(visitor)], ensure_ascii=False).encode()
+    if db.get(_DAY_INDEX_VERSION) != b"1":
+        db[key.encode()] = payload
+        return
+    day = _day_key(at)
+    keys = _bucket(db, day)
+    # Flush the invalidation before writing source data. A later reader can
+    # rebuild if the process stops before both the log and bucket are durable.
+    del db[_DAY_INDEX_VERSION]
+    db.sync()
+    db[key.encode()] = payload
+    keys.append(key)
+    db[day] = json.dumps(keys).encode()
+    db.sync()
+    db[_DAY_INDEX_VERSION] = b"1"
 
 
 def record_view(event_id, visitor):
@@ -146,19 +176,45 @@ def validate_log(rows):
             decode_record(key, raw)
 
 
+def _ensure_day_index(db):
+    if db.get(_DAY_INDEX_VERSION) == b"1":
+        return
+    buckets = defaultdict(list)
+    for key in db.keys():
+        if key == b"seed/version" or key.startswith(_DAY_PREFIX) or key == _DAY_INDEX_VERSION:
+            continue
+        recorded, *_ = decode_record(key.decode(), db[key].decode())
+        buckets[_day_key(recorded)].append(key.decode())
+    for key in db.keys():
+        if key.startswith(_DAY_PREFIX):
+            del db[key]
+    for day, keys in buckets.items():
+        db[day] = json.dumps(sorted(keys)).encode()
+    db.sync()
+    db[_DAY_INDEX_VERSION] = b"1"
+
+
 def _recent(days, at=None, *, rolling=False):
     first, end = window(days, at, rolling=rolling)
+    first_day = first.astimezone(TAIPEI).date()
+    last_day = end.astimezone(TAIPEI).date()
     with _database(create=False) as db:
         if db.get(b"seed/version") != b"1":
             raise ValueError("行為資料庫版本標記缺失或不支援，請從完整備份還原")
+        _ensure_day_index(db)
         rows = []
-        for key in db.keys():
-            if key == b"seed/version":
-                continue
-            recorded, kind, value, person = decode_record(key.decode(), db[key].decode())
-            if first <= recorded <= end:
-                rows.append((recorded.astimezone(TAIPEI).date().isoformat(), kind, value, person))
-    return first.date(), rows
+        for offset in range((last_day - first_day).days + 1):
+            day = first_day + timedelta(days=offset)
+            for key in _bucket(db, _DAY_PREFIX + day.isoformat().encode()):
+                raw = db.get(key.encode())
+                if raw is None:
+                    raise ValueError("行為日期索引指向缺失紀錄")
+                recorded, kind, value, person = decode_record(key, raw.decode())
+                if recorded.astimezone(TAIPEI).date() != day:
+                    raise ValueError("行為日期索引與紀錄日期不符")
+                if first <= recorded <= end:
+                    rows.append((day.isoformat(), kind, value, person))
+    return first_day, rows
 
 
 def unique_views(days=RANKING_DAYS, at=None, *, rolling=False, eligible=None):
@@ -200,7 +256,8 @@ def search_terms(days=30):
 
 def export_log():
     with _database(create=False) as db:
-        rows = {key.decode(): db[key].decode() for key in db.keys()}
+        rows = {key.decode(): db[key].decode() for key in db.keys()
+                if key != _DAY_INDEX_VERSION and not key.startswith(_DAY_PREFIX)}
     validate_log(rows)
     return rows
 
