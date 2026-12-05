@@ -615,3 +615,9 @@ Last updated: 2026-12-03
 ### Uncommitted Changes
 
 - Local branch `feature/p1-schema-integrity`; modified `AGENTS.md`, `README.md`, `db.py`, `migrations.py`, `schema_docs.py`, `test_phase1.py`, three database documentation files; new `integrity_v5.sql` and `docs/tests-p1-final.txt`. No commit, push or merge. Stop after P1.
+
+### P2 increment — Applications (Sections 5.1–5.2)
+
+- Status: implemented creation, joining, promotion, review and applicant withdrawal using the v5 application tables. Sections 5.3–5.4 remain pending.
+- The organization page uses the new application API. Operators review creation requests. Active Managers review membership requests for their own organization. Legacy endpoints and history remain available for compatibility.
+- The existing `BEGIN IMMEDIATE` request transaction covers application decisions, organization creation, membership and membership history. `test_p2_applications.py` exercises simultaneous approval, rollback after a failed history write, reviewer permissions, promotion, creation and withdrawal.
