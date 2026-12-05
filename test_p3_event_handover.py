@@ -100,3 +100,15 @@ class EventHandoverTests(unittest.TestCase):
         with closing(db.connect()) as conn:
             self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 7)
             self.assertEqual(tuple(conn.execute("SELECT * FROM event WHERE event_id=?", (eid,)).fetchone()), before)
+
+    def test_operator_cannot_register_for_public_internal_event(self):
+        body = test_event_usability.EventUsabilityTests.payload(self, organization_id=1, capacity=1)
+        event = self.request(2, "POST", "/api/events", body)["event"]
+        path = f"/api/events/{event['event_id']}"
+        with self.assertRaises(api.ApiError) as denied:
+            self.request(3, "POST", path + "/register", {})
+        self.assertEqual(denied.exception.status, 403)
+        self.assertEqual(self.request(3, "GET", path, {})["event"]["confirmed_count"], 0)
+        self.assertEqual(self.request(4, "POST", path + "/register", {})["event"]["confirmed_count"], 1)
+        attendees = self.request(3, "GET", path + "/attendees", {})["attendees"]
+        self.assertEqual([row["user_id"] for row in attendees], [4])

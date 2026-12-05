@@ -166,6 +166,8 @@ function actionControls(e){
   }
   else if(e.status==='Published' && e.registration_status==='Confirmed' && e.registration_type==='Internal')
     enroll=btn('cancel-registration','取消報名',attrs,'danger');
+  else if(state.user?.is_admin && e.registration_type==='Internal')
+    enroll='<span class="muted">平台營運者不能使用站內報名</span>';
   else if(e.members_only && !e.audience_eligible)
     enroll=`<span role="status" class="form-error">${state.user?'你不屬於此組織，無法報名':'此活動僅限組織成員，請先登入確認資格'}</span>${state.user?'':btn('login','登入確認資格')}`;
   else if(e.registration_type==='External' && isOpen && url)

@@ -327,6 +327,8 @@ class Events:
                 AND o.status IN ('Approved','Closing'))""", "e.created_at DESC,e.event_id DESC"))
 
     def register(self, eid, cancel=False):
+        if not cancel and self.user["is_admin"]:
+            raise ApiError(403, "平台營運者不能使用站內報名")
         e = self.get(eid)
         existing = e["registration_status"]
         t = stamp(now())

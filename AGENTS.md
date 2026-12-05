@@ -645,3 +645,8 @@ Last updated: 2026-12-03
 - Schema v7 allows existing published events in a closing organization to remain published after edits by an effective Manager. A draft still cannot become published while Closing.
 - The update retains published state in the write transaction, adds replacement categories before deleting obsolete ones, and keeps existing registrations. Closing organizations' activities remain listed under the current Manager's managed activities.
 - Regression coverage checks Manager authorization, retained status/category/registration, API and database draft publication denial, and v6 upgrade without historical row changes.
+
+### P3 increment — Operator registration boundary
+
+- Operator accounts may browse and view attendee lists. The API rejects new or renewed platform registrations by Operators, and the event detail explains the restriction. Existing confirmed registrations may still be cancelled.
+- Regression coverage verifies the denied request does not take the last seat and a regular user can still register.
