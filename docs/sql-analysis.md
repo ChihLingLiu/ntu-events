@@ -98,7 +98,7 @@ WITH reg AS (SELECT user_id,COUNT(*) n FROM registration WHERE status='Confirmed
 
 ### NoSQL 近期熱門與搜尋需求
 
-啟動系統後使用 `GET /api/events?sort=popular` 重現。API 將 SQLite 的有效帳號雜湊、活動建立者和在任組織負責人傳給 DBM 聚合的資格篩選，再使用 SQLite 函數 `recent_views(event_id)` 取得過去 168 小時去重數。以活動狀態、公開範圍、開始時間和主辦資格過濾 SQL 結果，再按 `recent_views(e.event_id) DESC, e.start_time, e.event_id` 分頁。實作見 `api.py` 的 `Events.recent_views` 和 `Events.browse`。
+啟動系統後使用 `GET /api/events?sort=popular` 重現。API 將 SQLite 的有效帳號雜湊、活動建立者和在任組織負責人傳給 DBM 聚合的資格篩選，再使用 SQLite 函數 `recent_views(event_id)` 取得過去 168 小時去重數。DBM 日期索引定位時間窗涵蓋的日期桶，聚合前再依每筆實際時間查核邊界。以活動狀態、公開範圍、開始時間和主辦資格過濾 SQL 結果，再按 `recent_views(e.event_id) DESC, e.start_time, e.event_id` 分頁。實作見 `api.py` 的 `Events.recent_views` 和 `Events.browse`。
 
 ```python
 import analytics

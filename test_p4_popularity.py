@@ -1,6 +1,9 @@
 from contextlib import closing
-from datetime import timedelta
+from datetime import datetime, timedelta
+import os
+import tempfile
 import unittest
+from unittest.mock import patch
 
 import analytics
 import api
@@ -59,3 +62,39 @@ class PopularityTests(unittest.TestCase):
                           "2001-01-02T10:00:00", other["event_id"]))
         events = self.request(1, "GET", "/api/events", query={"sort": "popular", "page_size": 100})["events"]
         self.assertFalse({public["event_id"], private["event_id"], other["event_id"]} & {e["event_id"] for e in events})
+
+
+class DateIndexTests(unittest.TestCase):
+    def test_legacy_rebuild_queries_only_selected_date_buckets(self):
+        end = datetime(2026, 12, 5, 20, tzinfo=analytics.TAIPEI)
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"NTU_DATA_DIR": directory}):
+            with analytics._database() as store:
+                store[b"seed/version"] = b"1"
+                analytics._put(store, "view", 1, "old", end - timedelta(days=30))
+                analytics._put(store, "view", 1, "current", end)
+                self.assertNotIn(analytics._DAY_INDEX_VERSION, store)
+            before = analytics.export_log()
+            self.assertEqual(analytics.unique_views(7, end, rolling=True), {1: 1})
+            with patch("analytics.decode_record", wraps=analytics.decode_record) as decode:
+                self.assertEqual(analytics.unique_views(7, end, rolling=True), {1: 1})
+                self.assertEqual(decode.call_count, 1)
+            self.assertEqual(analytics.export_log(), before)
+            with analytics._database(create=False) as store:
+                analytics._put(store, "view", 1, "new", end)
+                self.assertIn(analytics._DAY_INDEX_VERSION, store)
+            self.assertEqual(analytics.unique_views(7, end, rolling=True), {1: 2})
+
+    def test_rebuild_recovers_record_written_before_interruption(self):
+        end = datetime(2026, 12, 5, 20, tzinfo=analytics.TAIPEI)
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"NTU_DATA_DIR": directory}):
+            with analytics._database() as store:
+                store[b"seed/version"] = b"1"
+                analytics._put(store, "view", 1, "first", end)
+            self.assertEqual(analytics.unique_views(7, end, rolling=True), {1: 1})
+            with analytics._database(create=False) as store:
+                # Model a failure after persisting the source log but before updating its bucket.
+                del store[analytics._DAY_INDEX_VERSION]
+                analytics._put(store, "view", 1, "second", end)
+            self.assertEqual(analytics.unique_views(7, end, rolling=True), {1: 2})
+            with analytics._database(create=False) as store:
+                self.assertEqual(store[analytics._DAY_INDEX_VERSION], b"1")

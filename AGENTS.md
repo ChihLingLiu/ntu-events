@@ -562,7 +562,7 @@ Last updated: 2026-12-03
 | P1 Schema | COMPLETED |
 | P2 Organization | TODO (next; existing legacy functions retained) |
 | P3 Events/Registration | TODO (existing functions retained) |
-| P4 NoSQL | TODO (existing DBM retained) |
+| P4 NoSQL | IMPLEMENTED (DBM views, popularity ranking, date index) |
 | P5 Concurrency | TODO |
 | P6 Data Generation | TODO |
 | P7 Analytics | TODO |
@@ -655,5 +655,5 @@ Last updated: 2026-12-03
 
 - Authenticated event detail views remain in the portable DBM log. The popularity endpoint counts distinct eligible active accounts over a rolling 168-hour window, excludes creators and current organization Managers, filters public upcoming published events before pagination, and uses stable ties.
 - Legacy/anonymous behavior remains available for reports. Fresh demo logs reference synthetic or demo accounts; existing data is not reseeded.
-- DBM keys support record lookup but the rolling query scans the store. A persistent time-range secondary index is not implemented.
+- DBM date buckets index raw log keys by Taipei date. Queries read only overlapping buckets and apply precise boundaries. Existing and restored logs rebuild lazily; an interrupted write invalidates the index for automatic rebuild. Portable backups contain raw records only.
 - Tests cover actual writes, deduplication, window boundaries, eligibility, cancellation, pagination and analytics outage behavior.
