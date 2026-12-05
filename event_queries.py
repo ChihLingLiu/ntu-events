@@ -59,7 +59,7 @@ def select_events(conn, user, params, where, order="e.event_id", limit=""):
         event["audience_eligible"] = not event["members_only"] or bool(user and any(
             o["organization_id"] == event["organization_id"] and o["status"] == "Approved" for o in user["organizations"]))
         event["is_creator"] = bool(user and event["created_by"] == user["user_id"])
-        event["popularity_score"] = None if event["view_count"] is None else event["view_count"] + params["favorite_weight"] * event["recent_favorites"]
+        event["popularity_score"] = event["view_count"]
     return rows
 
 

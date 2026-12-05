@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 import analytics
-from settings import RANKING_DAYS, FAVORITE_WEIGHT
+from settings import RANKING_DAYS
 import db
 from memberships import set_membership
 from event_queries import can_manage, reports, select_events
@@ -209,9 +209,9 @@ class Events:
         self.user = user
         self.uid = user["user_id"] if user else 0
         self.visitor = f"u:{self.uid}" if user else visitor
-        self.window_start, self.window_end = analytics.window()
+        self.window_start, self.window_end = analytics.window(rolling=True)
         self.params = dict(uid=self.uid, week_start=stamp(self.window_start.replace(tzinfo=None)),
-                           window_end=stamp(self.window_end.replace(tzinfo=None)), favorite_weight=FAVORITE_WEIGHT)
+                           window_end=stamp(self.window_end.replace(tzinfo=None)))
         self.analytics_available = True
         self._views = None
         self.conn.create_function("recent_views", 1, self.recent_views)
@@ -219,7 +219,22 @@ class Events:
     def recent_views(self, eid):
         if self._views is None:
             try:
-                self._views = analytics.view_counts(RANKING_DAYS, at=self.window_end)
+                active = {analytics.visitor_key(f"u:{row[0]}"): row[0] for row in self.conn.execute(
+                    "SELECT user_id FROM user_account WHERE account_status='Active'")}
+                events = {row[0]: (row[1], row[2]) for row in self.conn.execute(
+                    "SELECT event_id,created_by,organization_id FROM event")}
+                managers = {}
+                for oid, uid in self.conn.execute("""SELECT organization_id,user_id FROM organization_member
+                    WHERE status='Active' AND member_role='Manager'"""):
+                    managers.setdefault(oid, set()).add(uid)
+
+                def eligible(event_id, person):
+                    uid = active.get(person)
+                    event = events.get(event_id)
+                    return bool(uid and event and uid != event[0] and uid not in managers.get(event[1], ()))
+
+                self._views = analytics.view_counts(RANKING_DAYS, at=self.window_end,
+                                                    rolling=True, eligible=eligible)
             except (OSError, RuntimeError, ValueError):
                 self.analytics_available = False
                 self._views = {}
@@ -237,13 +252,13 @@ class Events:
             if not (event["can_manage"] or (self.user and self.user["is_admin"])
                     or event["registration_status"] or event["is_favorite"]):
                 raise ApiError(404, "找不到這項活動")
-        elif self.visitor and log_view:
+        elif self.user and event["audience_eligible"] and log_view:
             try:
                 analytics.record_view(eid, self.visitor)
             except (OSError, RuntimeError, ValueError):
                 self.analytics_available = False
             self._views = None
-            self.window_start, self.window_end = analytics.window()
+            self.window_start, self.window_end = analytics.window(rolling=True)
             self.params.update(week_start=stamp(self.window_start.replace(tzinfo=None)),
                                window_end=stamp(self.window_end.replace(tzinfo=None)))
             event = self.get(eid)
@@ -288,8 +303,19 @@ class Events:
             self.recent_views(0)
             if not self.analytics_available:
                 raise ApiError(503, "瀏覽統計暫時無法使用，請稍後重試排行榜")
-            order = """(recent_views(e.event_id)+:favorite_weight*(SELECT COUNT(*) FROM favorite f WHERE f.event_id=e.event_id
-                      AND f.created_at>=:week_start AND f.created_at<=:window_end)) DESC,e.start_time DESC,e.event_id"""
+            filters.extend((
+                "e.start_time > :now",
+                "NOT EXISTS (SELECT 1 FROM event_audience a WHERE a.event_id=e.event_id)",
+                """((e.organization_id IS NULL AND EXISTS (
+                    SELECT 1 FROM user_account u WHERE u.user_id=e.created_by AND u.account_status='Active'
+                )) OR EXISTS (
+                    SELECT 1 FROM organization o JOIN organization_member m USING(organization_id)
+                    JOIN user_account u USING(user_id) WHERE o.organization_id=e.organization_id
+                    AND o.status='Approved' AND m.status='Active' AND m.member_role='Manager'
+                    AND u.account_status='Active'
+                ))""",
+            ))
+            order = "recent_views(e.event_id) DESC,e.start_time,e.event_id"
         elif sort == "upcoming":
             order = """(e.end_time < :now),CASE WHEN e.end_time >= :now THEN e.start_time END,
                       CASE WHEN e.end_time < :now THEN e.start_time END DESC,e.event_id"""
@@ -310,7 +336,7 @@ class Events:
                 self.analytics_available = False
         return dict(events=events,total=total,page=page,page_size=size,
                     analytics_available=self.analytics_available,
-                    ranking_policy=dict(days=RANKING_DAYS, favorite_weight=FAVORITE_WEIGHT, includes_ended=True))
+                    ranking_policy=dict(days=RANKING_DAYS, window_hours=RANKING_DAYS * 24, includes_ended=False))
 
     def mine(self):
         require_user(self.user)

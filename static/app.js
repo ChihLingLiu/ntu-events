@@ -116,7 +116,7 @@ function cards(items, none, offset=null, personal=false) {
     <span>${icon('person')}${escapeHTML(e.organization_name||e.creator_name||'個人主辦')}${e.is_creator?' · 由你建立':''}</span>
     ${e.members_only?'<span class="tag">僅限主辦組織成員</span>':''}
     <span>${e.registration_type==='External'?'外部網站報名':`已報名 ${Number(e.confirmed_count)} / ${Number(e.capacity)} 人${['開放報名','已報名'].includes(registrationState(e)[0])?` · 剩 ${Math.max(0,Number(e.capacity)-Number(e.confirmed_count))} 席`:''}`}</span>
-    ${offset===null?'':`<span>${rankingSort==='popular'?`近 ${Number(rankingPolicy.days)} 日 ${Number(e.view_count)} 人瀏覽 · ${Number(e.recent_favorites)} 筆收藏`:`${Number(e.confirmed_count)} 人有效報名`}</span>`}</div></div>
+    ${offset===null?'':`<span>${rankingSort==='popular'?`近 ${Number(rankingPolicy.window_hours)} 小時 ${Number(e.view_count)} 人瀏覽`:`${Number(e.confirmed_count)} 人有效報名`}</span>`}</div></div>
     ${e.status==='Published'||e.is_favorite?bookmark(e):''}</article>`;
   }).join('')}</div>`;
 }
@@ -139,7 +139,7 @@ function pageLinks(data) {
   if(max<2)return '';
   return `<div class="pager">${btn('page','上一頁',`data-page="${page-1}" ${page<=1?'disabled':''}`)}<span>第 ${page} / ${max} 頁</span>${btn('page','下一頁',`data-page="${page+1}" ${page>=max?'disabled':''}`)}</div>`;
 }
-let rankingPolicy={days:7,favorite_weight:1};
+let rankingPolicy={window_hours:168};
 let rankingSort='popular';
 let rankingPage=1;
 async function explore(ranking=false){
@@ -150,7 +150,7 @@ async function explore(ranking=false){
   if(number!==revision)return;
   const head=ranking?`<div class="section-head"><span class="eyebrow">CAMPUS CHARTS</span><h1 class="page-title">活動排行榜</h1></div>
   <div class="pills">${[['popular','近期熱門'],['registrations','報名人數']].map(([id,t])=>btn('ranking-sort',t,`data-id="${id}" aria-pressed="${id===rankingSort}"`,'pill-button '+(id===rankingSort?'on':''))).join('')}</div>
-  <p class="muted">${rankingSort==='popular'?`依近 ${Number(rankingPolicy.days)} 個臺北曆日不重複瀏覽＋${Number(rankingPolicy.favorite_weight)} 倍收藏排序（含已結束活動）。`:'依站內有效報名人數排序。'}</p>`:hero+searchForm();
+  <p class="muted">${rankingSort==='popular'?`只列即將開始的公開活動，依過去 ${Number(rankingPolicy.window_hours)} 小時內符合資格的不重複瀏覽者數排序。`:'依站內有效報名人數排序。'}</p>`:hero+searchForm();
   main.innerHTML=head+`<p class="result-count">共 ${Number(data.total).toLocaleString()} 場活動</p>`+
     cards(data.events,'沒有符合條件的活動，請調整搜尋條件。',ranking?(data.page-1)*data.page_size:null)+pageLinks(data);
 }

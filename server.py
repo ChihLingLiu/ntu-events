@@ -128,10 +128,11 @@ def initialize(init_demo_behavior=False):
                 conn.execute("UPDATE organization SET organization_name=?,description=? WHERE organization_id=? AND organization_name=?",
                              (new_name,"課程示範組織，非官方授權帳號。",oid,old_name))
         ids = [r[0] for r in conn.execute("SELECT event_id FROM event WHERE status='Published' ORDER BY event_id LIMIT 100")]
+        users = [r[0] for r in conn.execute("SELECT user_id FROM user_account WHERE account_status='Active' ORDER BY user_id")]
     finally:
         conn.close()
     try:
-        analytics.init_analytics(ids, allow_create=seeded or init_demo_behavior)
+        analytics.init_analytics(ids, allow_create=seeded or init_demo_behavior, user_ids=users)
     except (OSError, ValueError, RuntimeError) as exc:
         # Losing analytics must not erase history or disable core SQL operations.
         print(f"行為統計不可用：{exc}；既有資料保留，SQL 功能繼續服務。", file=sys.stderr)

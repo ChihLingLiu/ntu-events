@@ -136,8 +136,7 @@ class PlatformTests(unittest.TestCase):
         self.assertGreaterEqual(student.request(path + "/register", "POST")[0], 400)
 
     def test_behavior_deduplication_and_seed(self):
-        client = self.client()
-        client.ok("/api/me")
+        client = self.client().login("student")
         before = analytics.view_counts().get(1, 0)
         client.ok("/api/events/1")
         client.ok("/api/events/1")
