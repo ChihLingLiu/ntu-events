@@ -633,3 +633,9 @@ Last updated: 2026-12-03
 - Managers can request closure and applicants can withdraw. Operators can approve or reject. The write transaction covers the lifecycle transition and termination of pending new and legacy membership requests.
 - Closing blocks membership approvals and publishing. Existing events can be cancelled or saved as drafts. Saving edits while keeping an event Published is blocked during Closing by the existing publication constraint.
 - Tests cover blocked approval when a published event has not ended, cancellation followed by closure, preserved history, and withdrawal/rejection restoring Approved status.
+
+### P3 increment — Published event handover (Section 6.1)
+
+- The request authorizes the current Manager. The v6 publication trigger checks the hosting organization and active Manager availability without tying publication to the immutable original creator. The upgrade replaces the trigger in a transaction and preserves historical rows.
+- Regression coverage exercises the complete API handover, former Manager denial, registration preservation and v5 upgrade.
+- This increment covers handover for approved organizations. Editing while keeping an event published during organization closure and the rest of the P3 acceptance review remain pending.

@@ -1,8 +1,8 @@
 # 實際 Schema 與資料字典
 
-由 `python3 schema_docs.py` 從 schema.sql／integrity.sql／integrity_v5.sql 在記憶體重建後產生，不讀寫使用中的資料庫。
+由 `python3 schema_docs.py` 從 schema.sql／integrity.sql／integrity_v5.sql／integrity_v6.sql 在記憶體重建後產生，不讀寫使用中的資料庫。
 
-DDL SHA-256: `ed2234dd72f8fe7ce20754d1738b3ab7017460766f2b48abf9ab31973689bd81`
+DDL SHA-256: `2502c2df9a3a4afd54948ee372aa90277f6489a34786b31e7e70de4c356ac0ec`
 
 ## 關聯圖
 
@@ -1047,4 +1047,20 @@ CREATE TRIGGER IF NOT EXISTS registration_preserve BEFORE DELETE ON registration
 BEGIN SELECT RAISE(ABORT,'報名須以狀態取消，不可刪除'); END;
 CREATE TRIGGER IF NOT EXISTS legacy_request_preserve BEFORE DELETE ON organization_request
 BEGIN SELECT RAISE(ABORT,'舊申請紀錄不可刪除'); END;
+
+-- The API authorizes the current actor. The database checks organization eligibility.
+DROP TRIGGER IF EXISTS event_publish;
+CREATE TRIGGER event_publish BEFORE UPDATE ON event
+WHEN NEW.status='Published' BEGIN
+    SELECT RAISE(ABORT,'已發布活動至少需要一個啟用中的分類') WHERE NOT EXISTS (
+        SELECT 1 FROM event_category ec JOIN category c USING(category_id)
+        WHERE ec.event_id=NEW.event_id AND c.is_active=1);
+    SELECT RAISE(ABORT,'只有具備有效負責人的核准組織可以發布活動')
+        WHERE NEW.organization_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM organization o
+        JOIN organization_member m USING(organization_id)
+        JOIN user_account u USING(user_id)
+        WHERE o.organization_id=NEW.organization_id AND o.status='Approved'
+          AND m.member_role='Manager' AND m.status='Active' AND u.account_status='Active');
+END;
 ```

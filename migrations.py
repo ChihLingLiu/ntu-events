@@ -4,7 +4,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 ROOT = Path(__file__).resolve().parent
 V3_TABLES = {'event_host', 'organization_request', 'event_audience'}
 V4_TABLES = {'organization_application', 'membership_application',
@@ -30,13 +30,13 @@ def execute_script(con, script):
 
 
 def canonical_schema():
-    script = '\n'.join((ROOT / name).read_text(encoding='utf-8') for name in ('schema.sql', 'integrity.sql', 'integrity_v5.sql'))
+    script = '\n'.join((ROOT / name).read_text(encoding='utf-8') for name in ('schema.sql', 'integrity.sql', 'integrity_v5.sql', 'integrity_v6.sql'))
     return script
 
 
 def supported_version(con):
     version = con.execute('PRAGMA user_version').fetchone()[0]
-    if version not in (0, 1, 2, 3, 4, SCHEMA_VERSION):
+    if version not in (0, 1, 2, 3, 4, 5, SCHEMA_VERSION):
         raise ValueError(f'不支援資料庫版本 {version}；目前程式版本 {SCHEMA_VERSION}，未修改資料')
     return version
 
@@ -61,7 +61,7 @@ def _baseline(con):
 
 
 def migrate(con, seed=None):
-    """Install an empty DB or upgrade versions 1–4 in one all-or-nothing transaction.
+    """Install an empty DB or upgrade versions 1–5 in one all-or-nothing transaction.
 
     No guessing about custom columns/unknown tables. A refusal preserves the
     original database for an explicit migration, rather than discarding data.
@@ -78,7 +78,7 @@ def migrate(con, seed=None):
         con.execute('BEGIN IMMEDIATE')
         version = supported_version(con)  # Another startup may have upgraded while waiting.
         tables = dict(con.execute("SELECT name,sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"))
-        if version in (4, SCHEMA_VERSION):
+        if version in (4, 5, SCHEMA_VERSION):
             requirements = expected_columns(expected, version)
             for table, columns in requirements.items():
                 actual = {r[1] for r in con.execute(f'PRAGMA table_info({quote(table)})')}
@@ -92,12 +92,13 @@ def migrate(con, seed=None):
                 actual_fks = [tuple(r) for r in con.execute(f'PRAGMA foreign_key_list({quote(table)})')]
                 if expected_fks != actual_fks:
                     raise ValueError(f'必要外鍵定義不符：{table}')
-            # v4 -> v5 is additive: never rebuild or rewrite any v4 rows.
-            # Check the actual required schema objects before marking the upgrade complete.
-            if version == 4:
+            # v4/v5 -> v6 replaces a trigger without rewriting historical rows.
+            if version < SCHEMA_VERSION:
                 if con.execute('PRAGMA integrity_check').fetchone()[0] != 'ok' or con.execute('PRAGMA foreign_key_check').fetchone():
                     raise ValueError('既有資料完整性或外鍵驗證失敗，已停止 migration')
-                execute_script(con, (ROOT / 'integrity_v5.sql').read_text(encoding='utf-8'))
+                if version == 4:
+                    execute_script(con, (ROOT / 'integrity_v5.sql').read_text(encoding='utf-8'))
+                execute_script(con, (ROOT / 'integrity_v6.sql').read_text(encoding='utf-8'))
             required_objects = {(r[0], r[1]): r[2] for r in expected.execute(
                 "SELECT type,name,sql FROM sqlite_master WHERE type IN ('index','trigger') AND sql IS NOT NULL")}
             actual_objects = {(r[0], r[1]): r[2] for r in con.execute(
@@ -105,7 +106,7 @@ def migrate(con, seed=None):
             for key, ddl in required_objects.items():
                 if actual_objects.get(key) != ddl:
                     raise ValueError(f'必要 schema object 缺漏或定義不符：{key[1]}')
-            if version == 4:
+            if version < SCHEMA_VERSION:
                 con.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
             con.commit()
             return False

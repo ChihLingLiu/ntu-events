@@ -37,7 +37,7 @@ def render():
         con.executescript(ddl)
         tables = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
         out = ['# 實際 Schema 與資料字典', '',
-               '由 `python3 schema_docs.py` 從 schema.sql／integrity.sql／integrity_v5.sql 在記憶體重建後產生，不讀寫使用中的資料庫。',
+               '由 `python3 schema_docs.py` 從 schema.sql／integrity.sql／integrity_v5.sql／integrity_v6.sql 在記憶體重建後產生，不讀寫使用中的資料庫。',
                '', 'DDL SHA-256: `' + hashlib.sha256(ddl.encode()).hexdigest() + '`', '',
                '## 關聯圖', '', '此圖表示實體資料表、欄位及 FK 基數；選用關聯以零或一表示父端。', '', '```mermaid', 'erDiagram']
         for table in tables:
