@@ -17,8 +17,8 @@ DEMO_PASSWORD = "Demo2026!"
 ITERATIONS = 600_000
 
 
-def connect():
-    directory = Path(os.environ.get("NTU_DATA_DIR", ROOT / "data"))
+def connect(directory=None):
+    directory = Path(directory if directory is not None else os.environ.get("NTU_DATA_DIR", ROOT / "data"))
     directory.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(directory / "events.sqlite3", timeout=10)
     con.row_factory = sqlite3.Row
@@ -153,10 +153,11 @@ def _interactions(con, rng, event_id, opens, until, nreg, nfav):
                      for uid in rng.sample(range(10, 805), nfav)])
 
 
-def _seed(con):
-    seed_date = os.environ.get("NTU_SEED_DATE")
-    anchor = (datetime.fromisoformat(seed_date) if seed_date else datetime.now(TAIPEI)).replace(
-        hour=0, minute=0, second=0, microsecond=0, tzinfo=None)
+def _seed(con, anchor=None, public_sessions=PUBLIC_SESSIONS):
+    if anchor is None:
+        seed_date = os.environ.get("NTU_SEED_DATE")
+        anchor = (datetime.fromisoformat(seed_date) if seed_date else datetime.now(TAIPEI)).replace(
+            hour=0, minute=0, second=0, microsecond=0, tzinfo=None)
     rng = random.Random(11507)
     _people(con, anchor)
     for i, template in enumerate(WORKSHOPS):
@@ -167,7 +168,7 @@ def _seed(con):
         event_id = _internal(con, template, start, opens, 1 if i == 0 else 40 + i*3,
                              owner=2 if i % 3 != 1 else 1, organization=1 if i % 3 != 1 else None)
         _interactions(con, rng, event_id, opens, anchor, 0 if i == 0 else 4 + i*2, rng.randint(2, 24))
-    for title, description, venue, cats, start, end, opens, closes, source in PUBLIC_SESSIONS:
+    for title, description, venue, cats, start, end, opens, closes, source in public_sessions:
         url = "https://my.ntu.edu.tw/actregister/sessionList.aspx?actID=" + source
         _event(con, title, description + "（臺大公開活動，場次與報名異動依官方公告。）",
                cats, venue, start, end, opens, closes, owner=3, organization=None, external_url=url)

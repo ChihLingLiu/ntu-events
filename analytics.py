@@ -47,8 +47,8 @@ def _bucket(db, day):
 
 
 @contextmanager
-def _database(create=True):
-    directory = Path(os.environ.get("NTU_DATA_DIR", Path(__file__).parent / "data"))
+def _database(create=True, directory=None):
+    directory = Path(directory if directory is not None else os.environ.get("NTU_DATA_DIR", Path(__file__).parent / "data"))
     if not create and dbm.whichdb(str(directory / "behavior")) is None:
         raise ValueError("行為資料庫不存在，請初始化或從完整備份還原")
     directory.mkdir(parents=True, exist_ok=True)
@@ -74,9 +74,14 @@ def visitor_key(visitor):
     return hashlib.sha256(visitor.encode("utf-8")).hexdigest()
 
 
-def _put(db, kind, value, visitor, at):
-    key = f"log/{at.isoformat(timespec='seconds')}/{uuid.uuid4().hex}"
+def log_entry(kind, value, visitor, at, record_id):
+    key = f"log/{at.isoformat(timespec='seconds')}/{record_id}"
     payload = json.dumps([kind, value, visitor_key(visitor)], ensure_ascii=False).encode()
+    return key, payload
+
+
+def _put(db, kind, value, visitor, at):
+    key, payload = log_entry(kind, value, visitor, at, uuid.uuid4().hex)
     if db.get(_DAY_INDEX_VERSION) != b"1":
         db[key.encode()] = payload
         return

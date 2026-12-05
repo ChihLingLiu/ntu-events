@@ -74,6 +74,16 @@ python3 benchmark.py
 
 測試涵蓋登入、密碼更換、權限授予與撤銷、活動發布與下架、名單查詢、收藏、外部報名限制、行為去重與並行報名。索引實驗把 SQLite 資料複製到記憶體，比較建立 `registration(event_id,status)` 複合索引前後的查詢計畫、耗時及結果一致性。在本機的 14,346 筆報名上，查詢 100 場活動的有效報名數，本次中位數從 42.847 ms 降至 0.865 ms。執行指令可取得當下機器的數據。
 
+## P6 隔離資料集
+
+可用固定種子與臺北基準日期建立 Small、Medium 或 Large。Large 已實測產生 204,195 筆報名與 500,000 筆 DBM 瀏覽。
+
+```sh
+python3 generate_data.py --size large --seed 11507 --date 2026-12-06 --output p6-data/large
+```
+
+請指定尚未存在的輸出目錄。產生器驗證 SQLite、業務規則和 DBM 參照後才寫出完成資訊。完整參數、網站副本啟動方式、備份交接及各表實測筆數見 [P6 資料生成](docs/p6-data-generation.md)。
+
 ## 備份與還原
 
 [demo-backup.zip](demo-backup.zip) 是可直接還原的展示快照，含 SQLite 資料庫與可跨 DBM 格式匯入的行為紀錄。活動 1 在此快照的報名截止時間為 2026-12-26 12:00（臺北時間）。需要跨資料庫同一時間點的快照時，請先停止伺服器。
