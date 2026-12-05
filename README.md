@@ -2,7 +2,11 @@
 
 資料庫管理 115-1 第 7 組專案。學生可以搜尋臺大活動、收藏、報名、取消報名或自行發起活動。主辦單位可授權成員發布活動、查看報名名單。平台管理員可維護分類與主辦單位、下架公告，並查詢報名、收藏與搜尋趨勢。
 
-## P1 Schema and Integrity（目前版本 v5）
+## P3 活動交接（目前 schema v7）
+
+啟動時會自動升級既有資料庫。組織活動保留原建立者，現任有效負責人可管理已發布活動。v7 允許關閉中編輯既有已發布活動，更新發布觸發器，既有資料列不需要重建。
+
+## P1 Schema and Integrity（v5 歷史紀錄）
 
 本次保留既有 P0/v4 的應用及 19 張表（34 個 FK 約束，含 1 個複合 FK），僅補強歷史刪除 guards、Migration 驗證、資料字典與交接。三類新申請表、成員歷史和活動取消附表已存在，但新 P2/P3 工作流程尚未開發。請以 [AGENTS.md](AGENTS.md) 的 Current Progress 及 [FK matrix](docs/referential-actions.md)、[Schema Reference](docs/schema-reference.md)、[Normalization](docs/database-design.md) 為目前版本依據；後文 v2/v3 敘述為歷史紀錄。
 
