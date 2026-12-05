@@ -639,3 +639,9 @@ Last updated: 2026-12-03
 - The request authorizes the current Manager. The v6 publication trigger checks the hosting organization and active Manager availability without tying publication to the immutable original creator. The upgrade replaces the trigger in a transaction and preserves historical rows.
 - Regression coverage exercises the complete API handover, former Manager denial, registration preservation and v5 upgrade.
 - This increment covers handover for approved organizations. Editing while keeping an event published during organization closure and the rest of the P3 acceptance review remain pending.
+
+### P3 increment — Published event editing during organization closure
+
+- Schema v7 allows existing published events in a closing organization to remain published after edits by an effective Manager. A draft still cannot become published while Closing.
+- The update retains published state in the write transaction, adds replacement categories before deleting obsolete ones, and keeps existing registrations. Closing organizations' activities remain listed under the current Manager's managed activities.
+- Regression coverage checks Manager authorization, retained status/category/registration, API and database draft publication denial, and v6 upgrade without historical row changes.

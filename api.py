@@ -324,7 +324,7 @@ class Events:
             managed=listing("""(e.organization_id IS NULL AND e.created_by=:uid) OR EXISTS(
                 SELECT 1 FROM organization_member m JOIN organization o ON m.organization_id=o.organization_id
                 WHERE m.organization_id=e.organization_id AND m.user_id=:uid AND m.member_role='Manager' AND m.status='Active'
-                AND o.status='Approved')""", "e.created_at DESC,e.event_id DESC"))
+                AND o.status IN ('Approved','Closing'))""", "e.created_at DESC,e.event_id DESC"))
 
     def register(self, eid, cancel=False):
         e = self.get(eid)
@@ -386,8 +386,8 @@ class Events:
         if data["organization_id"] and self.conn.execute(
             "SELECT 1 FROM organization WHERE organization_id=? AND status='Closing'", (data["organization_id"],)
         ).fetchone():
-            if not old or data["status"] == "Published":
-                raise ApiError(409, "關閉中的組織不能建立或發布活動，既有活動可以取消或儲存為草稿")
+            if not old or (data["status"] == "Published" and old["status"] != "Published"):
+                raise ApiError(409, "關閉中的組織不能建立或發布新活動")
         members_only = boolean(b,"members_only") if "members_only" in b else bool(old and old.get("members_only"))
         if members_only and (not data["organization_id"] or data["registration_type"] != "Internal"):
             raise ApiError(400,"限定成員活動須選擇你管理的主辦組織，並使用站內報名")
@@ -430,13 +430,17 @@ class Events:
             raise ApiError(400, "發布活動需要至少一個啟用中的分類")
         if old and not members_only:
             self.conn.execute("DELETE FROM event_audience WHERE event_id=?",(eid,))
-        data["status"] = "Draft"
         if old:
+            # Add replacements first so the published event always retains an active category.
+            self.conn.executemany("""INSERT INTO event_category(event_id,category_id) VALUES(?,?)
+                ON CONFLICT(event_id,category_id) DO NOTHING""", [(eid, cid) for cid in ids])
             assignments = ",".join(f"{key}=:{key}" for key in data)
             self.conn.execute(f"UPDATE event SET {assignments} WHERE event_id=:eid", dict(data,eid=eid))
-            self.conn.execute("DELETE FROM event_category WHERE event_id=?", (eid,))
+            obsolete = [(eid, category["category_id"]) for category in old["categories"]
+                        if category["category_id"] not in ids]
+            self.conn.executemany("DELETE FROM event_category WHERE event_id=? AND category_id=?", obsolete)
         else:
-            data.update(created_by=self.uid, created_at=stamp(now()))
+            data.update(status="Draft", created_by=self.uid, created_at=stamp(now()))
             columns = ",".join(data)
             bindings = ",".join(f":{key}" for key in data)
             eid = self.conn.execute(f"INSERT INTO event({columns}) VALUES({bindings})", data).lastrowid
@@ -446,10 +450,11 @@ class Events:
             self.conn.execute("INSERT INTO event_host VALUES(?,?) ON CONFLICT(event_id) DO UPDATE SET host_alias=excluded.host_alias",(eid,host_alias))
         else:
             self.conn.execute("DELETE FROM event_host WHERE event_id=?",(eid,))
-        self.conn.executemany("INSERT INTO event_category(event_id,category_id) VALUES(?,?)",
-                              [(eid,cid) for cid in ids])
-        if desired_status == "Published":
-            self.conn.execute("UPDATE event SET status='Published' WHERE event_id=?", (eid,))
+        if not old:
+            self.conn.executemany("INSERT INTO event_category(event_id,category_id) VALUES(?,?)",
+                                  [(eid,cid) for cid in ids])
+            if desired_status == "Published":
+                self.conn.execute("UPDATE event SET status='Published' WHERE event_id=?", (eid,))
         return {"event": self.get(eid)}
 
     def change_status(self, eid, b):

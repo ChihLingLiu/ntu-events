@@ -1,8 +1,8 @@
 # 實際 Schema 與資料字典
 
-由 `python3 schema_docs.py` 從 schema.sql／integrity.sql／integrity_v5.sql／integrity_v6.sql 在記憶體重建後產生，不讀寫使用中的資料庫。
+由 `python3 schema_docs.py` 從 schema.sql／integrity.sql／integrity_v5.sql／integrity_v7.sql 在記憶體重建後產生，不讀寫使用中的資料庫。
 
-DDL SHA-256: `2502c2df9a3a4afd54948ee372aa90277f6489a34786b31e7e70de4c356ac0ec`
+DDL SHA-256: `0bb1c8c9b259020e30dabf5eaea7dfd054bba09eed68e1408ad290f287647159`
 
 ## 關聯圖
 
@@ -1055,12 +1055,14 @@ WHEN NEW.status='Published' BEGIN
     SELECT RAISE(ABORT,'已發布活動至少需要一個啟用中的分類') WHERE NOT EXISTS (
         SELECT 1 FROM event_category ec JOIN category c USING(category_id)
         WHERE ec.event_id=NEW.event_id AND c.is_active=1);
-    SELECT RAISE(ABORT,'只有具備有效負責人的核准組織可以發布活動')
+    SELECT RAISE(ABORT,'組織目前無法發布或維持已發布活動')
         WHERE NEW.organization_id IS NOT NULL AND NOT EXISTS (
         SELECT 1 FROM organization o
         JOIN organization_member m USING(organization_id)
         JOIN user_account u USING(user_id)
-        WHERE o.organization_id=NEW.organization_id AND o.status='Approved'
+        WHERE o.organization_id=NEW.organization_id
+          AND (o.status='Approved' OR (o.status='Closing' AND OLD.status='Published'
+               AND OLD.organization_id=NEW.organization_id))
           AND m.member_role='Manager' AND m.status='Active' AND u.account_status='Active');
 END;
 ```
