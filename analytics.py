@@ -5,12 +5,14 @@ import dbm.dumb
 import json
 import os
 import random
+import re
 import threading
 import uuid
 from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from settings import RANKING_DAYS
 
 # Explicit selection keeps analytics independent of SQLite, even on Python
 # versions where dbm.open defaults to the SQLite-backed dbm implementation.
@@ -29,8 +31,10 @@ _mutex = threading.RLock()
 
 
 @contextmanager
-def _database():
+def _database(create=True):
     directory = Path(os.environ.get("NTU_DATA_DIR", Path(__file__).parent / "data"))
+    if not create and dbm.whichdb(str(directory / "behavior")) is None:
+        raise ValueError("行為資料庫不存在，請初始化或從完整備份還原")
     directory.mkdir(parents=True, exist_ok=True)
     # GDBM permits one writer. Each request opens and closes the file within
     # the same critical section. flock also coordinates backup/CLI on Unix.
@@ -46,7 +50,7 @@ def _database():
         if kind == "dbm.gnu" and kv is dbm.dumb:
             raise RuntimeError("此 Python 缺少既有資料所使用的 GDBM，請以可攜備份還原")
         engine = dbm.dumb if kind == "dbm.dumb" else kv
-        with engine.open(path, "c") as db:
+        with engine.open(path, "c" if create else "w") as db:
             yield db
 
 
@@ -61,22 +65,24 @@ def _put(db, kind, value, visitor, at):
 
 def record_view(event_id, visitor):
     if visitor:
-        with _database() as db:
+        with _database(create=False) as db:
             _put(db, "view", int(event_id), visitor, datetime.now(TAIPEI))
 
 
 def record_search(query, visitor):
     term = " ".join(str(query).split())[:120]
     if term and visitor:
-        with _database() as db:
+        with _database(create=False) as db:
             _put(db, "search", term, visitor, datetime.now(TAIPEI))
 
 
-def init_analytics(event_ids):
+def init_analytics(event_ids, allow_create=False):
     """Populate the first-run teaching dataset once, preserving subsequent use."""
-    with _database() as db:
-        if b"seed/version" in db:
+    with _database(create=allow_create) as db:
+        if db.get(b"seed/version") == b"1":
             return
+        if not allow_create or db.keys():
+            raise ValueError("行為資料庫版本標記缺失或不支援，請從完整備份還原")
         rng = random.Random(11507)
         now = datetime.now(TAIPEI)
         ids = list(event_ids)
@@ -91,20 +97,71 @@ def init_analytics(event_ids):
         db[b"seed/version"] = b"1"
 
 
-def _recent(days):
-    # Days are calendar days in Taipei, including today.
-    today = datetime.now(TAIPEI).date()
-    first = today - timedelta(days=days - 1)
-    prefix = f"log/{first}".encode()
-    with _database() as db:
-        rows = [(k[4:14].decode(), *json.loads(db[k])) for k in db.keys()
-                if k.startswith(b"log/") and k >= prefix]
-    return first, rows
+def window(days=RANKING_DAYS, at=None):
+    if type(days) is not int or not 1 <= days <= 365:
+        raise ValueError("天數須為 1–365")
+    end = at or datetime.now(TAIPEI)
+    first = (end - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return first, end
 
 
-def unique_views(days=7):
+def decode_record(key, raw):
+    """Validate the existing portable log format without dropping bad records."""
+    try:
+        if not isinstance(key, str) or not isinstance(raw, str):
+            raise ValueError
+        parts = key.split("/")
+        if len(parts) != 3 or parts[0] != "log" or not re.fullmatch(r"[0-9a-f]{32}", parts[2]):
+            raise ValueError
+        recorded = datetime.fromisoformat(parts[1])
+        if recorded.tzinfo is None or recorded.utcoffset() is None:
+            raise ValueError
+        payload = json.loads(raw)
+        if not isinstance(payload, list) or len(payload) != 3:
+            raise ValueError
+        kind, value, person = payload
+        if not isinstance(person, str) or not re.fullmatch(r"[0-9a-f]{64}", person):
+            raise ValueError
+        if kind == "view":
+            if type(value) is not int or not 1 <= value <= 2**63-1:
+                raise ValueError
+        elif kind == "search":
+            if not isinstance(value, str) or not value.strip() or len(value) > 120:
+                raise ValueError
+        else:
+            raise ValueError
+        return recorded, kind, value, person
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise ValueError("行為紀錄格式損壞，請檢查備份；未刪除原紀錄") from exc
+
+
+def validate_log(rows):
+    """Validate a complete archive before opening any destination store."""
+    if not isinstance(rows, dict) or rows.get("seed/version") != "1":
+        raise ValueError("行為備份缺少支援的版本標記")
+    for key, raw in rows.items():
+        if key != "seed/version":
+            decode_record(key, raw)
+
+
+def _recent(days, at=None):
+    first, end = window(days, at)
+    with _database(create=False) as db:
+        if db.get(b"seed/version") != b"1":
+            raise ValueError("行為資料庫版本標記缺失或不支援，請從完整備份還原")
+        rows = []
+        for key in db.keys():
+            if key == b"seed/version":
+                continue
+            recorded, kind, value, person = decode_record(key.decode(), db[key].decode())
+            if first <= recorded <= end:
+                rows.append((recorded.astimezone(TAIPEI).date().isoformat(), kind, value, person))
+    return first.date(), rows
+
+
+def unique_views(days=RANKING_DAYS, at=None):
     visitors = {}
-    for _, kind, event_id, person in _recent(days)[1]:
+    for _, kind, event_id, person in _recent(days, at)[1]:
         if kind == "view":
             visitors.setdefault(event_id, set()).add(person)
     return {event: len(people) for event, people in visitors.items()}
@@ -140,11 +197,14 @@ def search_terms(days=30):
 
 
 def export_log():
-    with _database() as db:
-        return {key.decode(): db[key].decode() for key in db.keys()}
+    with _database(create=False) as db:
+        rows = {key.decode(): db[key].decode() for key in db.keys()}
+    validate_log(rows)
+    return rows
 
 
 def import_log(rows):
+    validate_log(rows)
     with _database() as db:
         if db.keys():
             raise ValueError("目標行為資料庫已有資料")

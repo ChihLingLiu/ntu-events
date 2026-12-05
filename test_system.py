@@ -59,7 +59,7 @@ class PlatformTests(unittest.TestCase):
         cls.addClassCleanup(lambda: os.environ.pop("NTU_DATA_DIR", None) if old is None
                             else os.environ.update(NTU_DATA_DIR=old))
         server.initialize()
-        http = ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler)
+        http = server.ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler)
         threading.Thread(target=http.serve_forever, daemon=True).start()
         cls.addClassCleanup(http.server_close)
         cls.addClassCleanup(http.shutdown)

@@ -10,6 +10,22 @@ from pathlib import Path
 
 import analytics
 import db
+from migrations import supported_version, expected_columns
+
+
+def validate_sql(con):
+    """Accept supported archive versions, requiring their own tables and columns."""
+    if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok" or con.execute("PRAGMA foreign_key_check").fetchone():
+        raise ValueError("關聯式資料庫完整性檢查失敗")
+    version = supported_version(con)
+    if version == 0:
+        raise ValueError("備份缺少支援的資料庫版本")
+    with closing(sqlite3.connect(":memory:")) as expected:
+        expected.executescript((Path(__file__).parent / "schema.sql").read_text(encoding="utf-8"))
+        for table, required in expected_columns(expected, version).items():
+            actual = {row[1] for row in con.execute(f'PRAGMA table_info("{table}")')}
+            if not required <= actual:
+                raise ValueError(f"關聯式資料庫缺少必要資料表或欄位：{table}")
 
 
 def backup(output):
@@ -20,6 +36,7 @@ def backup(output):
         snapshot = Path(work) / "events.sqlite3"
         with closing(db.connect()) as source, closing(sqlite3.connect(snapshot)) as dest:
             source.backup(dest)
+            validate_sql(dest)
         logs = json.dumps(analytics.export_log(), ensure_ascii=False).encode()
         with zipfile.ZipFile(output, "x", compression=zipfile.ZIP_DEFLATED) as bundle:
             bundle.write(snapshot, "events.sqlite3")
@@ -37,9 +54,7 @@ def restore(archive, target):
         path = stage / "events.sqlite3"
         path.write_bytes(bundle.read("events.sqlite3"))
         with closing(sqlite3.connect(path)) as con:
-            if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok" or con.execute("PRAGMA foreign_key_check").fetchone():
-                raise ValueError("關聯式資料庫完整性檢查失敗")
-            con.execute("SELECT event_id FROM event LIMIT 1")
+            validate_sql(con)
         records = json.loads(bundle.read("behavior.json"))
         original_data_dir = os.environ.get("NTU_DATA_DIR")
         try:
@@ -67,5 +82,5 @@ if __name__ == "__main__":
             backup(args.archive)
         else:
             restore(args.archive, args.new_directory)
-    except (FileExistsError, ValueError, zipfile.BadZipFile, sqlite3.DatabaseError) as exc:
+    except (OSError, ValueError, KeyError, RuntimeError, zipfile.BadZipFile, sqlite3.DatabaseError) as exc:
         parser.exit(1, f"{exc}\n")
