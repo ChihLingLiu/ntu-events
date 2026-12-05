@@ -173,3 +173,54 @@ class ApplicationTests(unittest.TestCase):
             history = conn.execute("""SELECT change_type FROM membership_history
                 WHERE user_id=4 AND organization_id=1 ORDER BY history_id""").fetchall()
             self.assertEqual([row[0] for row in history], ["Joined", "Demoted", "Left", "Rejoined"])
+
+    def closure_call(self, uid, suffix="", **body):
+        return api.dispatch("POST", "/api/organization-closures" + suffix,
+                            {}, body, self.tokens[uid])[1]
+
+    def test_closure_blocks_unfinished_event_and_preserves_history(self):
+        from test_event_usability import EventUsabilityTests
+
+        join_id = self.submit_join()
+        fixture = EventUsabilityTests.payload(self, organization_id=1)
+        event = api.dispatch("POST", "/api/events", {}, fixture, self.tokens[2])[1]["event"]
+        draft = api.dispatch("POST", "/api/events", {}, {**fixture, "status": "Draft"}, self.tokens[2])[1]["event"]
+        closure = self.closure_call(2, organization_id=1, reason="學期結束")["request_id"]
+        review = f"/{closure}/review"
+        for call in (
+            lambda: self.closure_call(2, organization_id=1, reason="重複申請"),
+            lambda: self.closure_call(3, review, status="Approved"),
+            lambda: self.post(2, f"/membership/{join_id}/review", status="Approved"),
+            lambda: api.dispatch("POST", f"/api/events/{draft['event_id']}/status", {},
+                                 {"status": "Published"}, self.tokens[2]),
+        ):
+            with self.assertRaises(api.ApiError) as blocked:
+                call()
+            self.assertEqual(blocked.exception.status, 409)
+        api.dispatch("POST", f"/api/events/{event['event_id']}/status", {},
+                     {"status": "Cancelled"}, self.tokens[2])
+        # A seed event may also be scheduled in the future.
+        with closing(db.connect()) as conn:
+            remaining = [row[0] for row in conn.execute("""SELECT event_id FROM event
+                WHERE organization_id=1 AND status='Published' AND end_time>?""", (api.stamp(api.now()),))]
+        for eid in remaining:
+            api.dispatch("POST", f"/api/events/{eid}/status", {}, {"status": "Cancelled"}, self.tokens[2])
+        self.closure_call(3, review, status="Approved")
+        with closing(db.connect()) as conn:
+            self.assertEqual(conn.execute("SELECT status FROM organization WHERE organization_id=1").fetchone()[0], "Closed")
+            self.assertEqual(conn.execute("SELECT status FROM event WHERE event_id=?", (event["event_id"],)).fetchone()[0], "Cancelled")
+            self.assertEqual(conn.execute("SELECT status FROM membership_application WHERE application_id=?", (join_id,)).fetchone()[0], "Rejected")
+            self.assertIsNotNone(conn.execute("SELECT 1 FROM organization_member WHERE organization_id=1 AND user_id=2").fetchone())
+
+    def test_closure_withdrawal_and_rejection_restore_organization(self):
+        ident = self.closure_call(2, organization_id=1, reason="準備關閉")["request_id"]
+        with self.assertRaises(api.ApiError) as denied:
+            self.closure_call(4, f"/{ident}/withdraw")
+        self.assertEqual(denied.exception.status, 403)
+        self.closure_call(2, f"/{ident}/withdraw")
+        ident = self.closure_call(2, organization_id=1, reason="重新申請")["request_id"]
+        self.closure_call(3, f"/{ident}/review", status="Rejected", review_note="繼續營運")
+        with closing(db.connect()) as conn:
+            statuses = conn.execute("SELECT status FROM organization_closure_request ORDER BY request_id")
+            self.assertEqual([row[0] for row in statuses], ["Withdrawn", "Rejected"])
+            self.assertEqual(conn.execute("SELECT status FROM organization WHERE organization_id=1").fetchone()[0], "Approved")

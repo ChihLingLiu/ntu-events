@@ -627,3 +627,9 @@ Last updated: 2026-12-03
 - Members can leave and Managers can resign to Member or leave from the organization page. The existing membership service preserves history and reactivates the same row on approved rejoin.
 - The request write transaction serializes departures and protects the last effective Manager in approved or closing organizations. It also protects the existing account deactivation endpoint. Legacy forced suspension and administrative revocation remain available for moderation. There was no existing self-deactivation endpoint.
 - Added coverage for last-Manager checks, simultaneous departures, resignation and rejoining. Organization closure (Section 5.4) remains pending.
+
+### P2 increment — Organization closure (Section 5.4)
+
+- Managers can request closure and applicants can withdraw. Operators can approve or reject. The write transaction covers the lifecycle transition and termination of pending new and legacy membership requests.
+- Closing blocks membership approvals and publishing. Existing events can be cancelled or saved as drafts. Saving edits while keeping an event Published is blocked during Closing by the existing publication constraint.
+- Tests cover blocked approval when a published event has not ended, cancellation followed by closure, preserved history, and withdrawal/rejection restoring Approved status.

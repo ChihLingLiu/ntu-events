@@ -33,7 +33,7 @@ def can_manage(user, event):
     if event["organization_id"] is None:
         return event["created_by"] == user["user_id"]
     return any(o["organization_id"] == event["organization_id"]
-               and o["member_role"] == "Manager" and o["status"] == "Approved"
+               and o["member_role"] == "Manager" and o["status"] in ("Approved", "Closing")
                for o in user["organizations"])
 
 

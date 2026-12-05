@@ -383,6 +383,11 @@ class Events:
             raise ApiError(409, "已建立的活動須保留原主辦者")
         if data["organization_id"] and not can_manage(self.user, data):
             raise ApiError(403, "請由已核准主辦單位的 Manager 發布活動")
+        if data["organization_id"] and self.conn.execute(
+            "SELECT 1 FROM organization WHERE organization_id=? AND status='Closing'", (data["organization_id"],)
+        ).fetchone():
+            if not old or data["status"] == "Published":
+                raise ApiError(409, "關閉中的組織不能建立或發布活動，既有活動可以取消或儲存為草稿")
         members_only = boolean(b,"members_only") if "members_only" in b else bool(old and old.get("members_only"))
         if members_only and (not data["organization_id"] or data["registration_type"] != "Internal"):
             raise ApiError(400,"限定成員活動須選擇你管理的主辦組織，並使用站內報名")
@@ -454,6 +459,10 @@ class Events:
             require_admin(self.user)
         elif not e["can_manage"]:
             raise ApiError(403, "沒有這項活動的管理權限")
+        elif status == "Published" and e["organization_id"] and self.conn.execute(
+            "SELECT 1 FROM organization WHERE organization_id=? AND status='Closing'", (e["organization_id"],)
+        ).fetchone():
+            raise ApiError(409, "關閉中的組織不能發布活動")
         elif e["status"] in ("Removed","Cancelled") and e["status"] != status:
             raise ApiError(409, "已封存的活動無法重新開放")
         if status == "Published" and not any(c["is_active"] for c in e["categories"]):
@@ -556,6 +565,10 @@ def admin_member(conn, b, actor_id):
                         (email,)).fetchone()
     if not user or not conn.execute("SELECT 1 FROM organization WHERE organization_id=?", (org,)).fetchone():
         raise ApiError(404, "找不到指定的有效帳號或主辦單位")
+    if role != "Remove" and conn.execute(
+        "SELECT 1 FROM organization WHERE organization_id=? AND status IN ('Closing','Closed')", (org,)
+    ).fetchone():
+        raise ApiError(409, "關閉中或已關閉的組織不能授予成員資格")
     if role == "Remove":
         old = conn.execute("SELECT member_role FROM organization_member WHERE organization_id=? AND user_id=?", (org,user[0])).fetchone()
         if old:
@@ -586,6 +599,10 @@ def admin_org(conn, b, oid):
     name = text_field(b, "organization_name", 100)
     desc = text_field(b, "description", 12000, required=False) or ""
     status = enum(b, "status", ("Pending","Approved","Suspended"))
+    if oid is not None and conn.execute(
+        "SELECT 1 FROM organization WHERE organization_id=? AND status IN ('Closing','Closed')", (oid,)
+    ).fetchone():
+        raise ApiError(409, "請透過組織關閉審核處理此組織")
     if oid is None:
         conn.execute("INSERT INTO organization(organization_name,description,status,created_at) VALUES(?,?,?,?)",
                      (name,desc,status,stamp(now())))
@@ -778,8 +795,87 @@ def decide_application(conn, user, kind, ident, action, body):
     return {"ok": True}
 
 
+def closure_requests(conn, user):
+    return rows(conn, """SELECT r.*,o.organization_name,u.user_name AS applicant_name
+        FROM organization_closure_request r JOIN organization o USING(organization_id)
+        JOIN user_account u USING(user_id)
+        WHERE ? OR r.user_id=? ORDER BY r.request_id DESC""",
+        (user["is_admin"], user["user_id"]))
+
+
+def submit_closure(conn, user, body):
+    require_applicant(user)
+    oid = number(body.get("organization_id"), "組織")
+    manager = next((o for o in user["organizations"]
+                    if o["organization_id"] == oid and o["member_role"] == "Manager"), None)
+    if not manager:
+        raise ApiError(403, "僅該組織的在任負責人可申請關閉")
+    if manager["status"] != "Approved":
+        raise ApiError(409, "組織目前無法提出關閉申請")
+    reason = text_field(body, "reason", 2000)
+    ident = conn.execute("""INSERT INTO organization_closure_request
+        (user_id,organization_id,reason,created_at) VALUES(?,?,?,?)""",
+        (user["user_id"], oid, reason, stamp(now()))).lastrowid
+    conn.execute("UPDATE organization SET status='Closing' WHERE organization_id=?", (oid,))
+    return {"request_id": ident}
+
+
+def decide_closure(conn, user, ident, action, body):
+    request = conn.execute("""SELECT r.*,o.status AS organization_status
+        FROM organization_closure_request r JOIN organization o USING(organization_id)
+        WHERE r.request_id=?""", (ident,)).fetchone()
+    if not request:
+        raise ApiError(404, "找不到關閉申請")
+    actor = user["user_id"]
+    if action == "withdraw":
+        if actor != request["user_id"]:
+            raise ApiError(403, "只有申請人可以撤回")
+    else:
+        require_admin(user)
+        if actor == request["user_id"]:
+            raise ApiError(403, "不能審核自己的申請")
+    if request["status"] != "Pending" or request["organization_status"] != "Closing":
+        raise ApiError(409, "此關閉申請已處理或組織狀態已變更")
+    oid, at = request["organization_id"], stamp(now())
+    if action == "withdraw":
+        conn.execute("""UPDATE organization_closure_request SET status='Withdrawn',withdrawn_at=?
+            WHERE request_id=?""", (at, ident))
+        conn.execute("UPDATE organization SET status='Approved' WHERE organization_id=?", (oid,))
+        return {"ok": True}
+
+    status = enum(body, "status", ("Approved", "Rejected"))
+    note = text_field(body, "review_note", 2000, required=status == "Rejected") or ""
+    if status == "Approved":
+        if conn.execute("""SELECT 1 FROM event WHERE organization_id=?
+            AND status='Published' AND end_time>? LIMIT 1""", (oid, at)).fetchone():
+            raise ApiError(409, "仍有已發布且尚未結束的活動，請先取消或等待活動結束")
+        reason = "組織已關閉"
+        conn.execute("""UPDATE membership_application
+            SET status='Rejected',reviewed_at=?,reviewed_by=?,review_note=?
+            WHERE organization_id=? AND status='Pending'""", (at, actor, reason, oid))
+        conn.execute("""UPDATE organization_request
+            SET status='Rejected',reviewed_at=?,reviewed_by=?,review_note=?
+            WHERE organization_id=? AND status='Pending'""", (at, actor, reason, oid))
+    conn.execute("""UPDATE organization_closure_request
+        SET status=?,reviewed_at=?,reviewed_by=?,review_note=? WHERE request_id=?""",
+        (status, at, actor, note, ident))
+    conn.execute("UPDATE organization SET status=? WHERE organization_id=?",
+                 ("Closed" if status == "Approved" else "Approved", oid))
+    return {"ok": True}
+
+
 def route(events, method, path, query, body):
     conn, user = events.conn, events.user
+    if path == "/api/organization-closures":
+        require_user(user)
+        if method == "GET":
+            return {"requests": closure_requests(conn, user)}
+        if method == "POST":
+            return submit_closure(conn, user, body)
+    closure = re.fullmatch(r"/api/organization-closures/([0-9]{1,18})/(review|withdraw)", path)
+    if closure and method == "POST":
+        require_user(user)
+        return decide_closure(conn, user, int(closure[1]), closure[2], body)
     match = re.fullmatch(r"/api/organizations/([0-9]{1,18})/membership/(resign|leave)", path)
     if method == "POST" and match:
         require_user(user)
