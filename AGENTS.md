@@ -615,3 +615,21 @@ Last updated: 2026-12-03
 ### Uncommitted Changes
 
 - Local branch `feature/p1-schema-integrity`; modified `AGENTS.md`, `README.md`, `db.py`, `migrations.py`, `schema_docs.py`, `test_phase1.py`, three database documentation files; new `integrity_v5.sql` and `docs/tests-p1-final.txt`. No commit, push or merge. Stop after P1.
+
+### P2 increment — Applications (Sections 5.1–5.2)
+
+- Status: implemented creation, joining, promotion, review and applicant withdrawal using the v5 application tables. Sections 5.3–5.4 remain pending.
+- The organization page uses the new application API. Operators review creation requests. Active Managers review membership requests for their own organization. Legacy endpoints and history remain available for compatibility.
+- The existing `BEGIN IMMEDIATE` request transaction covers application decisions, organization creation, membership and membership history. `test_p2_applications.py` exercises simultaneous approval, rollback after a failed history write, reviewer permissions, promotion, creation and withdrawal.
+
+### P2 increment — Membership changes (Section 5.3)
+
+- Members can leave and Managers can resign to Member or leave from the organization page. The existing membership service preserves history and reactivates the same row on approved rejoin.
+- The request write transaction serializes departures and protects the last effective Manager in approved or closing organizations. It also protects the existing account deactivation endpoint. Legacy forced suspension and administrative revocation remain available for moderation. There was no existing self-deactivation endpoint.
+- Added coverage for last-Manager checks, simultaneous departures, resignation and rejoining. Organization closure (Section 5.4) remains pending.
+
+### P2 increment — Organization closure (Section 5.4)
+
+- Managers can request closure and applicants can withdraw. Operators can approve or reject. The write transaction covers the lifecycle transition and termination of pending new and legacy membership requests.
+- Closing blocks membership approvals and publishing. Existing events can be cancelled or saved as drafts. Saving edits while keeping an event Published is blocked during Closing by the existing publication constraint.
+- Tests cover blocked approval when a published event has not ended, cancellation followed by closure, preserved history, and withdrawal/rejection restoring Approved status.

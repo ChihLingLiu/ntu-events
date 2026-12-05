@@ -223,17 +223,81 @@ async function syncDetail(manual=false){
 function personal(d) {
   const tabs={registrations:'報名紀錄',favorites:'收藏活動',managed:'我管理的活動'};
   main.innerHTML=`<div class="header-line"><div><span class="eyebrow">MY EVENTS</span><h1 class="page-title">我的活動</h1></div>
-  <div class="actions"><a class="btn" href="#organizations">申請代表組織辦活動</a><a class="btn primary" href="#new">${icon('plus')}建立活動</a></div></div>
+  <div class="actions"><a class="btn" href="#organizations">組織申請</a><a class="btn primary" href="#new">${icon('plus')}建立活動</a></div></div>
   <div class="pills">${Object.entries(tabs).map(([id,t])=>btn('mine-tab',escapeHTML(t)+' · '+d[id].length,`data-id="${id}" aria-pressed="${state.mineTab===id}"`,'tab '+(state.mineTab===id?'on':''))).join('')}</div>
   ${cards(d[state.mineTab],`目前沒有${tabs[state.mineTab]}。`,null,state.mineTab==='registrations')}`;
 }
 function organizationPage(d){
-  main.innerHTML=`<div class="section-head"><h1 class="page-title">申請代表組織辦活動</h1><p>社團、學生會、校隊與活動團隊皆可申請。核准後可以組織名義發布及管理活動，個人活動功能不受影響。</p></div>
-  <form id="organization-request-form" class="panel stack"><label>申請組織<select name="organization_id"><option value="">申請建立新組織</option>${options(state.meta.organizations,'organization_id','organization_name','')}</select></label>
-  <label>新組織名稱（選擇既有組織時免填）<input name="organization_name" maxlength="100" placeholder="例如：台大管院學生會、台大桌球隊、吉他社"></label>
-  <label>代表資格與申請說明<textarea name="reason" required maxlength="2000" placeholder="說明你在組織中的職務與可供管理員確認的方式；請勿填寫密碼或身分證字號"></textarea></label>
-  <button class="btn primary">送出申請</button></form>
-  <section class="panel"><h2>我的申請紀錄</h2>${table(['組織','送出時間','狀態','審核說明'],d.requests.map(r=>[escapeHTML(r.organization_name),dateText(r.created_at),text(r.status),escapeHTML(r.review_note||'—')]))}</section>`;
+  const user=state.user;
+  const applicationRows=(kind, records)=>records.map(r=>{
+    const path=kind+'/'+numericId(r.application_id);
+    const own=r.user_id===user.user_id;
+    let controls='—';
+    if(r.status==='Pending'&&own){
+      controls=`<form data-application-action="withdraw" data-path="${path}"><button class="btn">撤回</button></form>`;
+    }else if(r.status==='Pending'&&(kind==='creation'?user.is_admin:!user.is_admin)){
+      controls=`<form data-application-action="review" data-path="${path}" class="stack">
+        <label>審核結果<select name="status"><option value="Approved">核准</option><option value="Rejected">退回</option></select></label>
+        <label>審核說明（退回必填）<input name="review_note" maxlength="2000"></label>
+        <button class="btn">送出審核</button></form>`;
+    }
+    const detail=kind==='creation'
+      ? [r.organization_type,r.description,r.applicant_position,r.qualification,r.contact_email,r.verification_note]
+      : [r.application_type==='Promotion'?'升任': '加入',r.target_role==='Manager'?'負責人':'成員',r.qualification];
+    return [escapeHTML(r.organization_name),own?'本人':escapeHTML(r.applicant_name),
+      detail.filter(Boolean).map(escapeHTML).join('<br>'),text(r.status),escapeHTML(r.review_note||'—'),controls];
+  });
+  const membershipActions=(o)=>{
+    const action=(name,label)=>`<form data-membership-action="${name}" data-id="${numericId(o.organization_id)}"><button class="btn">${label}</button></form>`;
+    return (o.member_role==='Manager'?action('resign','辭任負責人'):'')+action('leave','退出組織');
+  };
+  const eligible=user.organizations.filter(o=>o.member_role==='Manager'&&o.status==='Approved');
+  const closures=d.closures.map(r=>{
+    const id=numericId(r.request_id);
+    let action='—';
+    if(r.status==='Pending'&&r.user_id===user.user_id){
+      action=`<form data-closure-action="withdraw" data-id="${id}"><button class="btn">撤回關閉申請</button></form>`;
+    }else if(r.status==='Pending'&&user.is_admin){
+      action=`<form data-closure-action="review" data-id="${id}" class="stack">
+        <label>審核結果<select name="status"><option value="Approved">核准關閉</option><option value="Rejected">退回</option></select></label>
+        <label>審核說明（退回必填）<input name="review_note" maxlength="2000"></label>
+        <button class="btn">送出審核</button></form>`;
+    }
+    return [escapeHTML(r.organization_name),escapeHTML(r.applicant_name),escapeHTML(r.reason),
+      text(r.status),escapeHTML(r.review_note||'—'),action];
+  });
+  main.innerHTML=`<div class="section-head"><h1 class="page-title">組織申請</h1></div>
+  <section class="panel"><h2>我的組織</h2>${table(['組織','角色','操作'],
+    user.organizations.map(o=>[escapeHTML(o.organization_name),o.member_role==='Manager'?'負責人':'成員',membershipActions(o)]))}</section>
+  ${user.is_admin?'':`
+    <form id="application-create-form" class="panel stack">
+      <h2>申請成立組織</h2>
+      <label>組織名稱<input name="organization_name" required maxlength="100"></label>
+      <label>類型<select name="organization_type"><option value="StudentAssociation">學生會</option><option value="Club">社團</option><option value="Team">團隊</option><option value="Other">其他</option></select></label>
+      <label>組織介紹<textarea name="description" required maxlength="12000"></textarea></label>
+      <label>申請人職務<input name="applicant_position" required maxlength="100"></label>
+      <label>資格說明<textarea name="qualification" required maxlength="2000"></textarea></label>
+      <label>聯絡信箱<input name="contact_email" type="email" required maxlength="255"></label>
+      <label>驗證網址或佐證說明<textarea name="verification_note" required maxlength="2000"></textarea></label>
+      <button class="btn primary">送出成立申請</button>
+    </form>
+    <form id="application-membership-form" class="panel stack">
+      <h2>申請加入或升任</h2>
+      <label>組織<select name="organization_id" required><option value="">請選擇</option>${options(state.meta.organizations,'organization_id','organization_name','')}</select></label>
+      <label>申請類型<select name="application_type"><option value="Join">加入</option><option value="Promotion">升任負責人</option></select></label>
+      <label>目標角色<select name="target_role"><option value="Member">成員</option><option value="Manager">負責人</option></select></label>
+      <label>資格說明（申請負責人必填）<textarea name="qualification" maxlength="2000"></textarea></label>
+      <button class="btn primary">送出成員申請</button>
+    </form>`}
+  ${!user.is_admin&&eligible.length?`<form id="closure-submit-form" class="panel stack">
+    <h2>申請關閉組織</h2>
+    <label>組織<select name="organization_id" required>${options(eligible,'organization_id','organization_name','')}</select></label>
+    <label>關閉原因<textarea name="reason" required maxlength="2000"></textarea></label>
+    <button class="btn">送出關閉申請</button></form>`:''}
+  <section class="panel"><h2>關閉申請</h2>${table(['組織','申請人','原因','狀態','審核說明','操作'],closures)}</section>
+  <section class="panel"><h2>成立申請</h2>${table(['組織','申請人','申請資料','狀態','審核說明','操作'],applicationRows('creation',d.creation))}</section>
+  <section class="panel"><h2>加入與升任申請</h2>${table(['組織','申請人','申請資料','狀態','審核說明','操作'],applicationRows('membership',d.membership))}</section>
+  <section class="panel"><h2>舊版申請紀錄</h2>${table(['組織','送出時間','狀態','審核說明'],d.legacy.map(r=>[escapeHTML(r.organization_name),dateText(r.created_at),text(r.status),escapeHTML(r.review_note||'—')]))}</section>`;
 }
 
 function eventEditor(e){
@@ -280,7 +344,7 @@ function table(headers,rows){return rows.length?`<div class="table-scroll"><tabl
 const adminTabs={analytics:'數據分析',events:'活動公告',categories:'活動分類',organizations:'主辦單位',members:'成員授權',accounts:'帳號管理',requests:'組織代表申請'};
 function adminContent(d) {
   const a=d.analytics;
-  if(state.adminTab==='requests')return `<section class="panel"><h2>組織代表申請</h2><p>核准只授予該組織管理權，不授予平台管理員權限。請先確認申請人的代表資格。</p>${table(['組織','申請人','申請說明','狀態','審核'],(d.organization_requests||[]).map(r=>[escapeHTML(r.organization_name),escapeHTML(r.user_name)+'<br>'+escapeHTML(r.email),escapeHTML(r.reason),text(r.status),r.status==='Pending'?btn('request-review','審核',`data-id="${numericId(r.request_id)}"`):escapeHTML(r.review_note||'—')]))}</section>`;
+  if(state.adminTab==='requests')return `<section class="panel"><h2>組織代表申請</h2><p><a href="#organizations">審核組織成立與關閉申請</a></p><p>核准只授予該組織管理權，不授予平台管理員權限。請先確認申請人的代表資格。</p>${table(['組織','申請人','申請說明','狀態','審核'],(d.organization_requests||[]).map(r=>[escapeHTML(r.organization_name),escapeHTML(r.user_name)+'<br>'+escapeHTML(r.email),escapeHTML(r.reason),text(r.status),r.status==='Pending'?btn('request-review','審核',`data-id="${numericId(r.request_id)}"`):escapeHTML(r.review_note||'—')]))}</section>`;
 
   if(state.adminTab==='analytics') {
     const groups=[
@@ -365,7 +429,7 @@ async function refresh(){
       }
     }
     else if(page==='new')eventEditor(null);
-    else if(page==='organizations'){const [d,me,meta]=await Promise.all([api('/organization-requests'),api('/me'),api('/meta')]);if(valid()){state.user=me.user;state.meta=meta;organizationPage(d);}}
+    else if(page==='organizations'){const [d,legacy,me,meta,closures]=await Promise.all([api('/organization-applications'),api('/organization-requests'),api('/me'),api('/meta'),api('/organization-closures')]);if(valid()){state.user=me.user;state.meta=meta;organizationPage({...d,legacy:legacy.requests,closures:closures.requests});}}
     else if(page==='mine'){const d=await api('/mine');if(valid())personal(d);}
     else if(page==='admin'){
       if(!state.user.is_admin)throw new Error('此頁面限平台管理員使用。');
@@ -447,9 +511,28 @@ async function clicked(b) {
 }
 async function submitted(form){
   const data=new FormData(form), payload=Object.fromEntries(data);
+  if(form.id==='closure-submit-form'||form.dataset.closureAction){
+    const suffix=form.dataset.closureAction?'/'+numericId(form.dataset.id)+'/'+form.dataset.closureAction:'';
+    await api('/organization-closures'+suffix,'POST',payload);
+    await refresh();notice('關閉申請已更新');return;
+  }
+  if(form.dataset.membershipAction){
+    const action=form.dataset.membershipAction;
+    const label=action==='resign'?'辭任負責人':'退出組織';
+    if(!window.confirm('確定要'+label+'？'))return;
+    await api('/organizations/'+numericId(form.dataset.id)+'/membership/'+action,'POST',{});
+    await refresh();notice('組織成員資格已更新');return;
+  }
+  if(form.dataset.applicationAction){
+    await api('/organization-applications/'+form.dataset.path+'/'+form.dataset.applicationAction,'POST',payload);
+    await refresh();notice('申請狀態已更新');return;
+  }
   switch(form.id){
-    case 'organization-request-form':
-      await api('/organization-requests','POST',payload);await refresh();notice('申請已送出，請等待平台審核');return;
+    case 'application-create-form':case 'application-membership-form':{
+      const kind=form.id==='application-create-form'?'creation':'membership';
+      await api('/organization-applications/'+kind,'POST',payload);
+      await refresh();notice('申請已送出');return;
+    }
     case 'request-review-form':
       await api('/admin/organization-requests/'+numericId(form.dataset.id),'POST',payload);dialog.close();await refresh();notice('審核結果已儲存');return;
 
@@ -511,6 +594,12 @@ document.addEventListener('submit',async e=>{
   try{await submitted(form);}catch(err){formError(form,err);}finally{delete form.dataset.busy;if(b)b.disabled=false;}
 });
 document.addEventListener('change',e=>{
+  if(e.target.name==='application_type' && e.target.form?.id==='application-membership-form'){
+    const role=e.target.form.elements.target_role;
+    const promotion=e.target.value==='Promotion';
+    if(promotion)role.value='Manager';
+    role.options[0].disabled=promotion;
+  }
   if(e.target.name==='sort'){state.filters.sort=e.target.value;state.filters.page=1;refresh();}
   if(['location_type','registration_type'].includes(e.target.name))editorInputs();
 });
