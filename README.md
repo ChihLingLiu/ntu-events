@@ -2,24 +2,6 @@
 
 資料庫管理 115-1 第 7 組專案。學生可以搜尋臺大活動、收藏、報名、取消報名或自行發起活動。主辦單位可授權成員發布活動、查看報名名單。平台管理員可維護分類與主辦單位、下架公告，並查詢報名、收藏與搜尋趨勢。
 
-## P3 活動交接（目前 schema v7）
-
-啟動時會自動升級既有資料庫。組織活動保留原建立者，現任有效負責人可管理已發布活動。v7 允許關閉中編輯既有已發布活動，更新發布觸發器，既有資料列不需要重建。
-
-## P1 Schema and Integrity（v5 歷史紀錄）
-
-本次保留既有 P0/v4 的應用及 19 張表（34 個 FK 約束，含 1 個複合 FK），僅補強歷史刪除 guards、Migration 驗證、資料字典與交接。三類新申請表、成員歷史和活動取消附表已存在，但新 P2/P3 工作流程尚未開發。請以 [AGENTS.md](AGENTS.md) 的 Current Progress 及 [FK matrix](docs/referential-actions.md)、[Schema Reference](docs/schema-reference.md)、[Normalization](docs/database-design.md) 為目前版本依據；後文 v2/v3 敘述為歷史紀錄。
-
-### 保留既有資料的升級方式
-
-1. 先停止所有使用原 data 的服務；若使用自訂 `NTU_DATA_DIR`，備份和啟動必須指向同一資料夾。
-2. 使用 `python3 backup.py save before-v5.zip` 備份 SQLite 與 DBM（指定未存在的備份檔名）。不要把 ZIP 或程式副本直接覆蓋現有資料。
-3. 先以 `python3 backup.py restore before-v5.zip data-v5-check` 還原至全新資料夾，用 `NTU_DATA_DIR="$PWD/data-v5-check" python3 server.py --port 8766` 驗證副本，再停止副本服務。
-4. 驗證後才以原 data 啟動新版。v1–v3 原子遷移至 v5；v4 → v5 只新增 triggers，所有既有業務列維持原值。v5 重啟不再次遷移、不 reseed。失敗 rollback，遇 schema 漂移或資料衝突保留原庫並人工確認。
-5. 若需回復，停止服務，使用原版本程式搭配備份還原至全新資料夾；不要將舊程式直接指向已升級 v5 的資料庫。原備份保持不變。
-
-本階段驗證命令：`python3 -m unittest discover -v`（詳細結果見 `docs/tests-p1-final.txt`）；`python3 schema_docs.py` 從實際 DDL 產生資料字典和關聯圖，不接觸現用資料庫。
-
 ## 啟動
 
 在 macOS 或 Linux 安裝含 SQLite JSON 函式的 Python 3.10 以上版本，使用支援原生 dialog 的現代瀏覽器。專案只使用 Python 標準函式庫，網頁資源全部隨附。已在 macOS 和 Python 3.14 驗證。開啟終端機，進入存放本專案的 `ntu-events` 資料夾。
@@ -30,9 +12,29 @@ python3 server.py
 
 開啟 [本機首頁](http://127.0.0.1:8765/)。第一次啟動會自動在 `data/` 建立兩個資料庫並載入展示資料。之後的啟動會接著使用現有資料。按 Ctrl+C 可停止服務，重新啟動後需重新登入。如需切換埠號，可執行 `python3 server.py --port 8766`。
 
+## P9 整合驗收（2026-12-07）
+
+本版以 `develop` 的 `715754d` 為基準。首次啟動後，從首頁按「登入」→「學生一」即可試用。Schema v7 有 19 張業務表、34 個外鍵約束。組織的成立、加入、升任、退出及關閉流程均已整合。
+
+| 要驗證的項目 | 重現方式與本次結果 |
+|---|---|
+| 全套回歸 | 在專案根目錄執行 `python3 -m unittest discover -v`。本次執行 112 項，全部通過，耗時 47.620 秒。Python 3.14 顯示既有 SQLite 連線未關閉的 ResourceWarning。 |
+| 展示備份與兩個前端 | 依下方「備份與還原」啟動還原副本。兩個獨立登入狀態對活動 1 搶最後一席，後端回傳 200 與 409，更新後雙方皆顯示 1/1。學生一取消後學生二報名成功。SQLite 最後只有學生二為 Confirmed，完整性檢查通過、外鍵違規 0 筆。快照的報名期限過後，請依[雙前端展示步驟](docs/p5-concurrency.md)使用按當日日期產生的新資料。 |
+| P7 分析 | 在重新產生的 Large 資料集上，A1–A5 分別輸出 10、6、153、12、153 列。A5 各組織加總 150 件，與相同時間範圍的 SQL 直接計數一致。[查詢與指標定義](docs/p7-analysis.md) |
+| P8 索引實驗 | 同一份 Large 資料含 6,000 場活動、204,195 筆報名、500,000 筆瀏覽。E1–E3 在原版及候選索引下逐列一致。E2 的加索引副本實際採用既有索引。[本次計畫、時間與空間用量](docs/p9-benchmark.txt) |
+
+重跑 P7、P8 時，先依「P6 隔離資料集」建立 Large，再從專案根目錄執行以下指令。P7 依當時的臺北時間計算，P8 使用固定日期。兩者的輸出都會顯示在終端機。
+
+```sh
+NTU_DATA_DIR="$PWD/p6-data/large" python3 p7_analysis.py
+NTU_DATA_DIR="$PWD/p6-data/large" python3 p8_benchmark.py --as-of 2026-12-06T00:00:00
+```
+
+資料庫交付文件包括[關聯圖、欄位字典與 DDL](docs/schema-reference.md)、[正規化與設計取捨](docs/database-design.md)和[外鍵動作表](docs/referential-actions.md)。正式書面報告、組員分工與心得、展示影片及繳交狀態另由小組確認。
+
 ## GitHub 協作
 
-接受 repository 邀請後，在 GitHub 的「Code」選單複製 HTTPS clone 網址，再用 `git clone` 下載。各自在分支上修改，推送後開 pull request，請組員檢閱再合併至 `main`。每位組員第一次啟動時會產生自己的本機資料庫。請使用隨附的 `demo-backup.zip` 還原相同的展示資料，程式碼變更則透過 Git 分享。
+接受 repository 邀請後，在 GitHub 的「Code」選單複製 HTTPS clone 網址，再用 `git clone` 下載。各自在分支上修改，推送後開 pull request，請組員檢閱再合併至團隊整合分支 `develop`。每位組員第一次啟動時會產生自己的本機資料庫。請使用隨附的 `demo-backup.zip` 還原相同的展示資料，程式碼變更則透過 Git 分享。
 
 ## 展示帳號
 
@@ -42,7 +44,7 @@ python3 server.py
 | --- | --- | --- |
 | 學生 | student@ntu.example | 搜尋、收藏、報名、發起與編輯個人活動 |
 | 學生二 | student2@ntu.example | 用另一組獨立登入狀態測試搶位 |
-| 主辦單位 | manager@ntu.example | 以「校園策展小組」名義發起活動、查看報名名單 |
+| 主辦單位 | manager@ntu.example | 以獲授權的組織名義發起活動、查看報名名單 |
 | 平台管理員 | admin@ntu.example | 維護分類、審核組織、依電子郵件授權或撤銷成員權限、下架公告、查詢與分析 |
 
 一般訪客可以自行註冊帳號。登入後，可從「我的活動」查看報名、收藏與管理中的活動，或點右上角姓名修改密碼。
@@ -57,7 +59,7 @@ python3 server.py
 
 瀏覽器載入 `static/` 中的 HTML、CSS 和 JavaScript，以同源 JSON API 與 `server.py` 溝通。每個請求取得獨立的 SQLite 連線，後端在交易內確認身分、權限與活動狀態，瀏覽器無須直接連接任何資料庫。
 
-- **交易資料。** [schema.sql](schema.sql) 定義計劃書中的 11 張表、主外鍵、索引與觸發器。例示資料包含 136 場活動（其中 1 場草稿）、14,346 筆報名和 9,509 筆收藏。3 場外部活動源自臺大官方公告，其餘活動及參與紀錄為課程模擬資料。各表筆數、抽樣方式與來源見 [DATA.md](DATA.md)。
+- **交易資料。** 目前共有 19 張業務表，主外鍵、索引與觸發器定義見[完整 schema](docs/schema-reference.md)。例示資料包含 136 場活動（其中 1 場草稿）、14,346 筆報名和 9,509 筆收藏。3 場外部活動源自臺大官方公告，其餘活動及參與紀錄為課程模擬資料。各表筆數、抽樣方式與來源見 [DATA.md](DATA.md)。
 - **行為資料。** [analytics.py](analytics.py) 使用獨立的 DBM 鍵值資料庫。首次使用時依 Python 可用模組選擇 GDBM 或 dbm.dumb；後續沿用資料原有格式。每筆瀏覽或搜尋以時間和隨機識別碼為鍵，以 JSON 保存行為種類、活動編號或搜尋詞，以及雜湊後的訪客識別碼。初始有 630 筆模擬瀏覽與 210 筆模擬搜尋。熱門榜只列符合資格的公開、已發布且尚未開始的活動，依過去 168 小時內的不重複有效登入瀏覽者排序。原建立者與現任主辦組織負責人的瀏覽不計分；收藏數獨立呈現。排行利用 DBM 的臺北日期索引只讀時間窗涵蓋的日期桶，既有或還原後的資料會在首次查詢自動建立索引。背景名額同步不計入瀏覽。
 - **報名交易。** [api.py](api.py) 先執行 `BEGIN IMMEDIATE` 取得寫入權，再檢查活動、報名期間、現有紀錄與剩餘名額，最後提交交易。同時搶位的另一筆寫入會等候，隨後讀到前一筆已提交的結果。`UNIQUE(user_id,event_id)` 限制一人一場一筆報名。取消設為 Cancelled，重新報名更新原列。取消或下架活動會保留歷史資料。
 - **報表。** [event_queries.py](event_queries.py) 實作多表查詢與管理報表。分類分析先分別依活動彙總收藏及有效報名，再與分類對照表連接，避免直接連接兩張明細表造成重複計數。
@@ -96,9 +98,31 @@ NTU_DATA_DIR=restored-demo python3 server.py --port 8766
 
 最後一行會以還原資料啟動另一個實例，開啟 [還原實例](http://127.0.0.1:8766/) 即可核對。備份檔名及還原目標資料夾須為新名稱。若要以當天日期重建尚可報名的模擬場次，可用一個新的目錄執行 `NTU_DATA_DIR=fresh-demo python3 server.py --port 8766`。
 
-## 本次稽核與升級
+## 歷次開發紀錄
 
-完整證據與限制見 [Project Audit](docs/project-audit.md)、[資料庫設計與正規化](docs/database-design.md)、[13 個外鍵動作](docs/referential-actions.md)、[SQL／NoSQL 分析](docs/sql-analysis.md)、[交易與併行](docs/concurrency-control.md)、[效能實測](docs/performance-benchmark.md)。
+以下保留各階段當時的升級、操作及測試紀錄。目前版本的安裝與驗收以本頁前半部為準。
+
+## P3 活動交接（schema v7）
+
+啟動時會自動升級既有資料庫。組織活動保留原建立者，現任有效負責人可管理已發布活動。v7 允許關閉中編輯既有已發布活動，更新發布觸發器，既有資料列不需要重建。
+
+## P1 Schema and Integrity（schema v5）
+
+本次保留既有 P0/v4 的應用及 19 張表（34 個 FK 約束，含 1 個複合 FK），僅補強歷史刪除 guards、Migration 驗證、資料字典與交接。三類新申請表、成員歷史和活動取消附表已存在，但新 P2/P3 工作流程尚未開發。請以 [AGENTS.md](AGENTS.md) 的 Current Progress 及 [FK matrix](docs/referential-actions.md)、[Schema Reference](docs/schema-reference.md)、[Normalization](docs/database-design.md) 為目前版本依據；後文 v2/v3 敘述為歷史紀錄。
+
+### 保留既有資料的升級方式
+
+1. 先停止所有使用原 data 的服務；若使用自訂 `NTU_DATA_DIR`，備份和啟動必須指向同一資料夾。
+2. 使用 `python3 backup.py save before-v5.zip` 備份 SQLite 與 DBM（指定未存在的備份檔名）。不要把 ZIP 或程式副本直接覆蓋現有資料。
+3. 先以 `python3 backup.py restore before-v5.zip data-v5-check` 還原至全新資料夾，用 `NTU_DATA_DIR="$PWD/data-v5-check" python3 server.py --port 8766` 驗證副本，再停止副本服務。
+4. 驗證後才以原 data 啟動新版。v1–v3 原子遷移至 v5；v4 → v5 只新增 triggers，所有既有業務列維持原值。v5 重啟不再次遷移、不 reseed。失敗 rollback，遇 schema 漂移或資料衝突保留原庫並人工確認。
+5. 若需回復，停止服務，使用原版本程式搭配備份還原至全新資料夾；不要將舊程式直接指向已升級 v5 的資料庫。原備份保持不變。
+
+本階段驗證命令：`python3 -m unittest discover -v`（詳細結果見 `docs/tests-p1-final.txt`）；`python3 schema_docs.py` 從實際 DDL 產生資料字典和關聯圖，不接觸現用資料庫。
+
+## 初次稽核與升級
+
+完整證據與限制見 [Project Audit](docs/project-audit.md)、[資料庫設計與正規化](docs/database-design.md)、[外鍵參照動作](docs/referential-actions.md)、[SQL／NoSQL 分析](docs/sql-analysis.md)、[交易與併行](docs/concurrency-control.md)、[效能實測](docs/performance-benchmark.md)。
 
 現有資料請先停止服務並執行 `python3 backup.py save before-v2.zip`，再重新啟動。啟動時自動由 schema v1 遷移到 v2，補齊 ON UPDATE RESTRICT 並保留每一列；新增資料完整性 triggers。失敗會回復交易，不會清空或重新 seed。現有 `demo-backup.zip` 保持不變，還原到新目錄後同樣自動遷移。
 
