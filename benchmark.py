@@ -35,17 +35,3 @@ if __name__ == "__main__":
         indexed = measure(experiment, ids)
         if indexed != baseline:
             raise RuntimeError("兩次查詢結果不一致")
-        # Compare equivalent aggregation strategies on the same snapshot.
-        queries = {
-            'correlated': "SELECT e.event_id,(SELECT count(*) FROM registration r WHERE r.event_id=e.event_id AND r.status='Confirmed') FROM event e ORDER BY e.event_id",
-            'preaggregate': "WITH counts AS (SELECT event_id,count(*) n FROM registration WHERE status='Confirmed' GROUP BY event_id) SELECT e.event_id,coalesce(c.n,0) FROM event e LEFT JOIN counts c USING(event_id) ORDER BY e.event_id",
-        }
-        answers=[]
-        for name,sql in queries.items():
-            samples=[]
-            for run in range(8):
-                start=time.perf_counter(); result=experiment.execute(sql).fetchall()
-                if run:samples.append((time.perf_counter()-start)*1000)
-            answers.append(result)
-            print(name, f'{statistics.median(samples):.3f} ms', experiment.execute('EXPLAIN QUERY PLAN '+sql).fetchall())
-        assert answers[0]==answers[1]
