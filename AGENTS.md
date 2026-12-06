@@ -404,6 +404,8 @@ Analytical SQL/scripts and results are sufficient; frontend dashboards are optio
 
 ## 12. Performance Evaluation
 
+P8 experiments E1–E3 are reproducible with `python3 p8_benchmark.py`. See [docs/p8-performance.md](docs/p8-performance.md) for the first measurements and trade-offs. Re-run on the final P6 dataset before quoting delivery numbers.
+
 Perform 2–3 reproducible experiments:
 
 - E1: registration history lookup by user.
