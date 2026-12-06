@@ -1,6 +1,6 @@
 # 實際資料庫設計
 
-目前 schema v5 有 19 張業務表，以 `schema.sql`、`integrity.sql`、`integrity_v5.sql` 為準。型別沿用 INTEGER ID、TEXT 日期；所有 API 時間正規化為臺北本地 ISO 秒精度，DBM 時間帶 +08:00。`integrity.sql` 已對業務時間欄位的新增／更新加入合法日曆及格式驗證；歷史既有列不自動改寫，不混用 UTC 無時區字串。現有 Proposal 第 3、10 頁皆為截止「不晚於」開始，故保留 `registration_end <= start_time`，不套用貼文誤寫的嚴格小於。
+目前 schema v7 有 19 張業務表，完整 DDL 見[關聯圖與資料字典](schema-reference.md)。型別沿用 INTEGER ID、TEXT 日期；所有 API 時間正規化為臺北本地 ISO 秒精度，DBM 時間帶 +08:00。`integrity.sql` 已對業務時間欄位的新增／更新加入合法日曆及格式驗證；歷史既有列不自動改寫，不混用 UTC 無時區字串。現有 Proposal 第 3、10 頁皆為截止「不晚於」開始，故保留 `registration_end <= start_time`，不套用貼文誤寫的嚴格小於。
 
 草稿也必須有完整時間、地點、報名方式；可缺分類，發布時需有效分類。下架及取消視為封存，API 不允許重新發布。管理員下架、使用者取消皆保留報名。活動發布者必須仍為 Approved 組織 Manager；原建立者失去資格後的活動重新發布將被 trigger 阻擋，此既有規則未放寬。
 
@@ -55,6 +55,8 @@ DBM 以完整紀錄鍵索引個別紀錄，另維護 `index/day/YYYY-MM-DD` 日�
 日期索引可由原始紀錄重建。既有資料庫或可攜備份第一次查詢時會重建；更新若中斷，下次查詢會重新讀取原始紀錄。備份只匯出原始紀錄。SQLite 外鍵不跨行為資料庫，孤立活動 ID 及未對應到有效帳號的舊紀錄在查詢時排除。
 
 ## Migration
+
+v6、v7 更新活動發布觸發器，以現任組織負責人判定管理資格，並允許關閉中的組織編輯既有已發布活動。下段記錄 v5 以前的升級機制。
 
 `migrations.py:migrate` 支援 v1/v2/v3 到 v5 的原子升級（先重建既有表、原值複製並新增 v4 的五張基礎表與 v5 guards）；v4 到 v5 只在原表新增五個 DELETE triggers，不重建、不修改既有業務列、不再建立 baseline history。先確認既有完整性與 FK，再檢查必要欄位/PK/FK metadata 與具名索引／trigger 定義；版本更新及 DDL 同一交易。遇未知版本、缺漏核心 schema、名稱衝突或未預期 legacy 欄位安全拒絕；失敗 rollback。已有 v5 啟動也檢查必要 schema，未全面證明任意外部修改的 CHECK 或資料語意。舊備份還原到新目錄後適用。正式升級前先停止服務並備份，勿直接覆蓋 data。
 

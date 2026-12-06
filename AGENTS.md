@@ -550,13 +550,11 @@ Final response to user: phase status, changes, actual tests, remaining issues an
 
 ## 16. Current Progress (Agent-maintained)
 
-Current phase: P6 — Data Generation (COMPLETED; stop here)
+Current phase: P9 — technical integration verified; course submission PARTIAL
 
-Branch: `feature/p6-data-generation`
+Branch: `feature/p9-integration-delivery` from `develop` at `715754d`.
 
-Baseline commit: `ec4d003` (clean at start)
-
-Last updated: 2026-12-06
+Last updated: 2026-12-07 (Asia/Taipei)
 
 ### Phase Status
 
@@ -569,9 +567,16 @@ Last updated: 2026-12-06
 | P4 NoSQL | COMPLETED (integrated; DBM views, popularity ranking, date index) |
 | P5 Concurrency | COMPLETED |
 | P6 Data Generation | COMPLETED |
-| P7 Analytics | TODO |
-| P8 Optimization | TODO |
-| P9 Integration | TODO |
+| P7 Analytics | COMPLETED (O1–O5 covered by service tests; A1–A5 rerun on Large) |
+| P8 Optimization | COMPLETED (three result-equivalence and query-plan experiments rerun on Large) |
+| P9 Integration | PARTIAL (technical checks passed; final course materials and submission unverified) |
+
+### P9 verification and handoff
+
+- Clean worktree, default startup and student login returned HTTP 200. Full suite: 112 executions passed in 47.620 s on Python 3.14.0 / SQLite 3.51.1. Existing unclosed-connection ResourceWarnings remain.
+- Restored the distributed v1 backup in a new directory and started it at v7. Two independent browser logins registered for event 1: one 200 and one 409, both showed 1/1 after refresh. After cancellation and rebooking, user 1 was Cancelled and user 4 Confirmed. SQLite integrity OK, no foreign-key violations.
+- Regenerated Large with seed 11507 and reference date 2026-12-06. A1–A5 returned 10/6/153/12/153 rows; A5 total (150) matched the same-period SQL count. E1–E3 results matched exactly; raw plans and timings in `docs/p9-benchmark.txt`. Schema documentation regenerated in memory matched the tracked file.
+- README contains reproduction commands and links to ERD, data dictionary, normalization, workload definitions and demo. Final report, individual contributions/reflections, video and course submission have not been verified. Historical handoffs below describe their respective snapshots.
 
 ### P6 verification and handoff
 
