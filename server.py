@@ -8,7 +8,7 @@ import sqlite3
 import sys
 import traceback
 from http.cookies import CookieError, SimpleCookie
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as BaseThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -17,6 +17,11 @@ import api
 import db
 
 STATIC = Path(__file__).resolve().parent / "static"
+
+
+class ThreadingHTTPServer(BaseThreadingHTTPServer):
+    # Accommodate short simultaneous registration bursts before accept runs.
+    request_queue_size = 64
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -112,22 +117,35 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_DELETE = do_HEAD = _run
 
 
-def initialize():
-    db.init_db()
+def initialize(init_demo_behavior=False):
+    seeded = db.init_db()
     conn = db.connect()
     try:
+        # Rename only the original demonstration records explicitly identified by
+        # the project owner; preserve IDs, memberships, statuses and event history.
+        with conn:
+            for oid,old_name,new_name in [(1,"校園策展小組","台大管院學生會"),(2,"日常觀察社","台大桌球隊"),(3,"永續生活讀書會","吉他社")]:
+                conn.execute("UPDATE organization SET organization_name=?,description=? WHERE organization_id=? AND organization_name=?",
+                             (new_name,"課程示範組織，非官方授權帳號。",oid,old_name))
         ids = [r[0] for r in conn.execute("SELECT event_id FROM event WHERE status='Published' ORDER BY event_id LIMIT 100")]
+        users = [r[0] for r in conn.execute("SELECT user_id FROM user_account WHERE account_status='Active' ORDER BY user_id")]
     finally:
         conn.close()
-    analytics.init_analytics(ids)
+    try:
+        analytics.init_analytics(ids, allow_create=seeded or init_demo_behavior, user_ids=users)
+    except (OSError, ValueError, RuntimeError) as exc:
+        # Losing analytics must not erase history or disable core SQL operations.
+        print(f"行為統計不可用：{exc}；既有資料保留，SQL 功能繼續服務。", file=sys.stderr)
 
 
 def main():
     parser = argparse.ArgumentParser(description="NTU Events 校園活動平台")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", default=8765, type=int)
+    parser.add_argument("--init-demo-behavior", action="store_true",
+                        help="明確建立缺少的示範行為資料；不會還原遺失歷史，也不覆寫非空資料庫")
     args = parser.parse_args()
-    initialize()
+    initialize(init_demo_behavior=args.init_demo_behavior)
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
         print(f"NTU Events  http://{args.host}:{server.server_port}", flush=True)
         try:

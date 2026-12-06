@@ -10,7 +10,9 @@ from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 import analytics
+from settings import RANKING_DAYS
 import db
+from memberships import set_membership
 from event_queries import can_manage, reports, select_events
 
 ZONE = db.TAIPEI
@@ -117,7 +119,7 @@ def user_profile(conn, uid):
     user["organizations"] = rows(conn, """
         SELECT o.organization_id,o.organization_name,o.status,m.member_role
         FROM organization_member m JOIN organization o USING(organization_id)
-        WHERE m.user_id=? ORDER BY o.organization_id""", (uid,))
+        WHERE m.user_id=? AND m.status='Active' ORDER BY o.organization_id""", (uid,))
     return user
 
 
@@ -207,14 +209,36 @@ class Events:
         self.user = user
         self.uid = user["user_id"] if user else 0
         self.visitor = f"u:{self.uid}" if user else visitor
-        self.params = dict(uid=self.uid, week_start=stamp((now() - timedelta(days=6)).replace(hour=0,minute=0,second=0)))
+        self.window_start, self.window_end = analytics.window(rolling=True)
+        self.params = dict(uid=self.uid, week_start=stamp(self.window_start.replace(tzinfo=None)),
+                           window_end=stamp(self.window_end.replace(tzinfo=None)))
+        self.analytics_available = True
         self._views = None
         self.conn.create_function("recent_views", 1, self.recent_views)
 
     def recent_views(self, eid):
         if self._views is None:
-            self._views = analytics.view_counts(7)
-        return self._views.get(eid, 0)
+            try:
+                active = {analytics.visitor_key(f"u:{row[0]}"): row[0] for row in self.conn.execute(
+                    "SELECT user_id FROM user_account WHERE account_status='Active'")}
+                events = {row[0]: (row[1], row[2]) for row in self.conn.execute(
+                    "SELECT event_id,created_by,organization_id FROM event")}
+                managers = {}
+                for oid, uid in self.conn.execute("""SELECT organization_id,user_id FROM organization_member
+                    WHERE status='Active' AND member_role='Manager'"""):
+                    managers.setdefault(oid, set()).add(uid)
+
+                def eligible(event_id, person):
+                    uid = active.get(person)
+                    event = events.get(event_id)
+                    return bool(uid and event and uid != event[0] and uid not in managers.get(event[1], ()))
+
+                self._views = analytics.view_counts(RANKING_DAYS, at=self.window_end,
+                                                    rolling=True, eligible=eligible)
+            except (OSError, RuntimeError, ValueError):
+                self.analytics_available = False
+                self._views = {}
+        return self._views.get(eid, 0) if self.analytics_available else None
 
     def get(self, eid):
         events = select_events(self.conn, self.user, dict(self.params, eid=eid), "e.event_id=:eid")
@@ -228,20 +252,32 @@ class Events:
             if not (event["can_manage"] or (self.user and self.user["is_admin"])
                     or event["registration_status"] or event["is_favorite"]):
                 raise ApiError(404, "找不到這項活動")
-        elif self.visitor and log_view:
-            analytics.record_view(eid, self.visitor)
+        elif self.user and event["audience_eligible"] and log_view:
+            try:
+                analytics.record_view(eid, self.visitor)
+            except (OSError, RuntimeError, ValueError):
+                self.analytics_available = False
             self._views = None
-            event["view_count"] = self.recent_views(eid)
-            event["popularity_score"] = event["view_count"] + event["recent_favorites"]
-        return {"event": event}
+            self.window_start, self.window_end = analytics.window(rolling=True)
+            self.params.update(week_start=stamp(self.window_start.replace(tzinfo=None)),
+                               window_end=stamp(self.window_end.replace(tzinfo=None)))
+            event = self.get(eid)
+        return {"event": event, "analytics_available": self.analytics_available}
 
     def browse(self, query):
         p = dict(self.params)
         filters = ["e.status='Published'"]
         phrase = text_field(query, "q", 150, required=False) or ""
         if phrase:
-            filters.append("(instr(lower(e.title),lower(:q))>0 OR instr(lower(e.description),lower(:q))>0)")
+            filters.append("""(instr(lower(e.title),lower(:q))>0 OR instr(lower(e.description),lower(:q))>0
+                OR instr(lower(COALESCE(v.venue_name,'') || ' ' || COALESCE(v.address,'')),lower(:q))>0
+                OR EXISTS(SELECT 1 FROM user_account host LEFT JOIN organization org ON org.organization_id=e.organization_id
+                    LEFT JOIN event_host alias ON alias.event_id=e.event_id
+                    WHERE host.user_id=e.created_by AND instr(lower(COALESCE(org.organization_name,alias.host_alias,host.user_name)),lower(:q))>0))""")
             p["q"] = phrase
+        if query.get("location_type"):
+            p["location_type"] = enum(query, "location_type", ("Physical", "Online"))
+            filters.append("e.location_type=:location_type")
         location = text_field(query, "location", 150, required=False)
         if location:
             p["location"] = location
@@ -264,8 +300,22 @@ class Events:
             filters.append("e.registration_type='Internal'")
             order = "confirmed_count DESC,e.start_time DESC,e.event_id"
         elif sort == "popular":
-            order = """(recent_views(e.event_id)+(SELECT COUNT(*) FROM favorite f WHERE f.event_id=e.event_id
-                      AND f.created_at>=:week_start)) DESC,e.start_time DESC,e.event_id"""
+            self.recent_views(0)
+            if not self.analytics_available:
+                raise ApiError(503, "瀏覽統計暫時無法使用，請稍後重試排行榜")
+            filters.extend((
+                "e.start_time > :now",
+                "NOT EXISTS (SELECT 1 FROM event_audience a WHERE a.event_id=e.event_id)",
+                """((e.organization_id IS NULL AND EXISTS (
+                    SELECT 1 FROM user_account u WHERE u.user_id=e.created_by AND u.account_status='Active'
+                )) OR EXISTS (
+                    SELECT 1 FROM organization o JOIN organization_member m USING(organization_id)
+                    JOIN user_account u USING(user_id) WHERE o.organization_id=e.organization_id
+                    AND o.status='Approved' AND m.status='Active' AND m.member_role='Manager'
+                    AND u.account_status='Active'
+                ))""",
+            ))
+            order = "recent_views(e.event_id) DESC,e.start_time,e.event_id"
         elif sort == "upcoming":
             order = """(e.end_time < :now),CASE WHEN e.end_time >= :now THEN e.start_time END,
                       CASE WHEN e.end_time < :now THEN e.start_time END DESC,e.event_id"""
@@ -280,8 +330,13 @@ class Events:
         ).fetchone()[0]
         events = select_events(self.conn, self.user, p, where, order, "LIMIT :size OFFSET :offset")
         if phrase and page == 1 and self.visitor:
-            analytics.record_search(phrase, self.visitor)
-        return dict(events=events,total=total,page=page,page_size=size)
+            try:
+                analytics.record_search(phrase, self.visitor)
+            except (OSError, RuntimeError, ValueError):
+                self.analytics_available = False
+        return dict(events=events,total=total,page=page,page_size=size,
+                    analytics_available=self.analytics_available,
+                    ranking_policy=dict(days=RANKING_DAYS, window_hours=RANKING_DAYS * 24, includes_ended=False))
 
     def mine(self):
         require_user(self.user)
@@ -294,10 +349,12 @@ class Events:
                               "e.start_time DESC,e.event_id DESC"),
             managed=listing("""(e.organization_id IS NULL AND e.created_by=:uid) OR EXISTS(
                 SELECT 1 FROM organization_member m JOIN organization o ON m.organization_id=o.organization_id
-                WHERE m.organization_id=e.organization_id AND m.user_id=:uid AND m.member_role='Manager'
-                AND o.status='Approved')""", "e.created_at DESC,e.event_id DESC"))
+                WHERE m.organization_id=e.organization_id AND m.user_id=:uid AND m.member_role='Manager' AND m.status='Active'
+                AND o.status IN ('Approved','Closing'))""", "e.created_at DESC,e.event_id DESC"))
 
     def register(self, eid, cancel=False):
+        if not cancel and self.user["is_admin"]:
+            raise ApiError(403, "平台營運者不能使用站內報名")
         e = self.get(eid)
         existing = e["registration_status"]
         t = stamp(now())
@@ -308,6 +365,10 @@ class Events:
                 self.conn.execute("""UPDATE registration SET status='Cancelled',cancelled_at=?
                     WHERE event_id=? AND user_id=?""", (t,eid,self.uid))
         else:
+            if e["created_by"] == self.uid:
+                raise ApiError(403, "無法報名自己建立的活動")
+            if not e["audience_eligible"]:
+                raise ApiError(403, "你不屬於此組織，無法報名")
             if e["status"] != "Published" or e["registration_type"] != "Internal":
                 raise ApiError(409, "這項活動未開放平台報名")
             if not (e["registration_start"] <= t < e["registration_end"]):
@@ -326,6 +387,9 @@ class Events:
 
     def write_event(self, b, eid=None):
         old = self.get(eid) if eid else None
+        host_alias = text_field(b, "host_alias", 50, required=False)
+        if "host_alias" not in b and old:
+            host_alias = old.get("host_alias")
         if old and not old["can_manage"]:
             raise ApiError(403, "沒有這項活動的管理權限")
         if old and old["status"] in ("Cancelled","Removed"):
@@ -347,9 +411,26 @@ class Events:
             raise ApiError(409, "已建立的活動須保留原主辦者")
         if data["organization_id"] and not can_manage(self.user, data):
             raise ApiError(403, "請由已核准主辦單位的 Manager 發布活動")
+        if data["organization_id"] and self.conn.execute(
+            "SELECT 1 FROM organization WHERE organization_id=? AND status='Closing'", (data["organization_id"],)
+        ).fetchone():
+            if not old or (data["status"] == "Published" and old["status"] != "Published"):
+                raise ApiError(409, "關閉中的組織不能建立或發布新活動")
+        members_only = boolean(b,"members_only") if "members_only" in b else bool(old and old.get("members_only"))
+        if members_only and (not data["organization_id"] or data["registration_type"] != "Internal"):
+            raise ApiError(400,"限定成員活動須選擇你管理的主辦組織，並使用站內報名")
         data.update(venue_id=None, online_url=None, registration_url=None, capacity=None)
         if data["location_type"] == "Online":
             data["online_url"] = url_field(b, "online_url")
+        elif "venue_name" in b:
+            name = text_field(b, "venue_name", 150)
+            address = text_field(b, "address", 300, required=False) or None
+            # BEGIN IMMEDIATE covers lookup + insert. Never edit a shared venue
+            # when changing one event's location; identical places may be reused.
+            found = self.conn.execute("""SELECT venue_id FROM venue WHERE venue_name=?
+                AND COALESCE(address,'')=COALESCE(?,'') ORDER BY venue_id LIMIT 1""", (name,address)).fetchone()
+            data["venue_id"] = found[0] if found else self.conn.execute(
+                "INSERT INTO venue(venue_name,address) VALUES(?,?)", (name,address)).lastrowid
         else:
             data["venue_id"] = number(b.get("venue_id"), "場地")
             if not self.conn.execute("SELECT 1 FROM venue WHERE venue_id=?", (data["venue_id"],)).fetchone():
@@ -375,20 +456,33 @@ class Events:
         desired_status = data["status"]
         if desired_status == "Published" and not ids:
             raise ApiError(400, "發布活動需要至少一個啟用中的分類")
-        data["status"] = "Draft"
+        if old and not members_only:
+            self.conn.execute("DELETE FROM event_audience WHERE event_id=?",(eid,))
         if old:
+            # Add replacements first so the published event always retains an active category.
+            self.conn.executemany("""INSERT INTO event_category(event_id,category_id) VALUES(?,?)
+                ON CONFLICT(event_id,category_id) DO NOTHING""", [(eid, cid) for cid in ids])
             assignments = ",".join(f"{key}=:{key}" for key in data)
             self.conn.execute(f"UPDATE event SET {assignments} WHERE event_id=:eid", dict(data,eid=eid))
-            self.conn.execute("DELETE FROM event_category WHERE event_id=?", (eid,))
+            obsolete = [(eid, category["category_id"]) for category in old["categories"]
+                        if category["category_id"] not in ids]
+            self.conn.executemany("DELETE FROM event_category WHERE event_id=? AND category_id=?", obsolete)
         else:
-            data.update(created_by=self.uid, created_at=stamp(now()))
+            data.update(status="Draft", created_by=self.uid, created_at=stamp(now()))
             columns = ",".join(data)
             bindings = ",".join(f":{key}" for key in data)
             eid = self.conn.execute(f"INSERT INTO event({columns}) VALUES({bindings})", data).lastrowid
-        self.conn.executemany("INSERT INTO event_category(event_id,category_id) VALUES(?,?)",
-                              [(eid,cid) for cid in ids])
-        if desired_status == "Published":
-            self.conn.execute("UPDATE event SET status='Published' WHERE event_id=?", (eid,))
+        if members_only and not self.conn.execute("SELECT 1 FROM event_audience WHERE event_id=?",(eid,)).fetchone():
+            self.conn.execute("INSERT INTO event_audience VALUES(?)",(eid,))
+        if data["organization_id"] is None and host_alias:
+            self.conn.execute("INSERT INTO event_host VALUES(?,?) ON CONFLICT(event_id) DO UPDATE SET host_alias=excluded.host_alias",(eid,host_alias))
+        else:
+            self.conn.execute("DELETE FROM event_host WHERE event_id=?",(eid,))
+        if not old:
+            self.conn.executemany("INSERT INTO event_category(event_id,category_id) VALUES(?,?)",
+                                  [(eid,cid) for cid in ids])
+            if desired_status == "Published":
+                self.conn.execute("UPDATE event SET status='Published' WHERE event_id=?", (eid,))
         return {"event": self.get(eid)}
 
     def change_status(self, eid, b):
@@ -398,6 +492,10 @@ class Events:
             require_admin(self.user)
         elif not e["can_manage"]:
             raise ApiError(403, "沒有這項活動的管理權限")
+        elif status == "Published" and e["organization_id"] and self.conn.execute(
+            "SELECT 1 FROM organization WHERE organization_id=? AND status='Closing'", (e["organization_id"],)
+        ).fetchone():
+            raise ApiError(409, "關閉中的組織不能發布活動")
         elif e["status"] in ("Removed","Cancelled") and e["status"] != status:
             raise ApiError(409, "已封存的活動無法重新開放")
         if status == "Published" and not any(c["is_active"] for c in e["categories"]):
@@ -435,15 +533,64 @@ def admin_overview(events):
     result["members"] = rows(conn, """
         SELECT m.*,u.user_name,u.email,o.organization_name FROM organization_member m
         JOIN user_account u USING(user_id) JOIN organization o USING(organization_id)
-        ORDER BY o.organization_id,u.user_name
+        WHERE m.status='Active' ORDER BY o.organization_id,u.user_name
     """)
-    result["analytics"] = reports(conn, analytics.view_counts(7))
-    result["analytics"]["search_terms"] = analytics.search_terms(7)
-    result["analytics"]["behavior"] = analytics.analytics_summary(7)
+    result["organization_requests"] = organization_requests(conn)
+    result["analytics_available"] = True
+    try:
+        counts = analytics.view_counts(RANKING_DAYS)
+        terms = analytics.search_terms(RANKING_DAYS)
+        behavior = analytics.analytics_summary(RANKING_DAYS)
+    except (OSError, RuntimeError, ValueError):
+        result["analytics_available"] = False
+        counts, terms, behavior = {}, [], None
+    result["analytics"] = reports(conn, counts)
+    result["analytics"]["search_terms"] = terms
+    result["analytics"]["behavior"] = behavior
+    if not result["analytics_available"]:
+        for row in result["analytics"]["category_stats"]:
+            row["view_count"] = None
     return result
 
 
-def admin_member(conn, b):
+def protect_last_manager(conn, uid, organization_id=None):
+    """Check inside the request's write transaction, before removing authority."""
+    if conn.execute("""
+        SELECT 1 FROM organization_member m
+        JOIN organization o USING(organization_id)
+        JOIN user_account u USING(user_id)
+        WHERE m.user_id=? AND m.member_role='Manager' AND m.status='Active'
+          AND u.account_status='Active' AND o.status IN ('Approved','Closing')
+          AND (? IS NULL OR m.organization_id=?)
+          AND NOT EXISTS (
+            SELECT 1 FROM organization_member other
+            JOIN user_account account ON account.user_id=other.user_id
+            WHERE other.organization_id=m.organization_id AND other.user_id<>m.user_id
+              AND other.member_role='Manager' AND other.status='Active'
+              AND account.account_status='Active')
+        LIMIT 1
+    """, (uid, organization_id, organization_id)).fetchone():
+        raise ApiError(409, "此異動會移除組織最後一位有效負責人，請先由另一位成員升任負責人")
+
+
+def change_own_membership(conn, user, oid, action):
+    uid = user["user_id"]
+    membership = conn.execute("""
+        SELECT member_role FROM organization_member
+        WHERE organization_id=? AND user_id=? AND status='Active'
+    """, (oid, uid)).fetchone()
+    if not membership:
+        raise ApiError(409, "你目前不是此組織的有效成員")
+    role = membership["member_role"]
+    if action == "resign" and role != "Manager":
+        raise ApiError(403, "只有負責人可以辭任")
+    protect_last_manager(conn, uid, oid)
+    new_role, new_status = ("Member", "Active") if action == "resign" else (role, "Left")
+    set_membership(conn, oid, uid, new_role, new_status, uid)
+    return {"ok": True}
+
+
+def admin_member(conn, b, actor_id):
     org = number(b.get("organization_id"), "主辦單位")
     email = email_field(b)
     role = enum(b, "member_role", ("Member","Manager","Remove"))
@@ -451,12 +598,16 @@ def admin_member(conn, b):
                         (email,)).fetchone()
     if not user or not conn.execute("SELECT 1 FROM organization WHERE organization_id=?", (org,)).fetchone():
         raise ApiError(404, "找不到指定的有效帳號或主辦單位")
+    if role != "Remove" and conn.execute(
+        "SELECT 1 FROM organization WHERE organization_id=? AND status IN ('Closing','Closed')", (org,)
+    ).fetchone():
+        raise ApiError(409, "關閉中或已關閉的組織不能授予成員資格")
     if role == "Remove":
-        conn.execute("DELETE FROM organization_member WHERE organization_id=? AND user_id=?", (org,user[0]))
+        old = conn.execute("SELECT member_role FROM organization_member WHERE organization_id=? AND user_id=?", (org,user[0])).fetchone()
+        if old:
+            set_membership(conn, org, user[0], old[0], 'Removed', actor_id)
     else:
-        conn.execute("""INSERT INTO organization_member(organization_id,user_id,member_role,joined_at)
-            VALUES(?,?,?,?) ON CONFLICT(organization_id,user_id) DO UPDATE SET member_role=excluded.member_role""",
-                     (org,user[0],role,stamp(now())))
+        set_membership(conn, org, user[0], role, 'Active', actor_id)
 
 
 def admin_category(conn, b, cid):
@@ -481,6 +632,10 @@ def admin_org(conn, b, oid):
     name = text_field(b, "organization_name", 100)
     desc = text_field(b, "description", 12000, required=False) or ""
     status = enum(b, "status", ("Pending","Approved","Suspended"))
+    if oid is not None and conn.execute(
+        "SELECT 1 FROM organization WHERE organization_id=? AND status IN ('Closing','Closed')", (oid,)
+    ).fetchone():
+        raise ApiError(409, "請透過組織關閉審核處理此組織")
     if oid is None:
         conn.execute("INSERT INTO organization(organization_name,description,status,created_at) VALUES(?,?,?,?)",
                      (name,desc,status,stamp(now())))
@@ -489,8 +644,291 @@ def admin_org(conn, b, oid):
         raise ApiError(404, "找不到這個主辦單位")
 
 
+def organization_requests(conn, uid=None):
+    return rows(conn, """SELECT r.*,u.user_name,u.email FROM organization_request r
+        JOIN user_account u USING(user_id) WHERE (? IS NULL OR r.user_id=?)
+        ORDER BY r.created_at DESC,r.request_id DESC""",(uid,uid))
+
+
+def submit_organization_request(conn,user,b):
+    reason=text_field(b,"reason",2000)
+    oid=b.get("organization_id")
+    if oid:
+        oid=number(oid,"組織")
+        org=conn.execute("SELECT * FROM organization WHERE organization_id=? AND status='Approved'",(oid,)).fetchone()
+        if not org: raise ApiError(400,"請選擇已核准的組織")
+        name=org['organization_name']
+        if conn.execute("SELECT 1 FROM organization_member WHERE organization_id=? AND user_id=? AND member_role='Manager' AND status='Active'",(oid,user['user_id'])).fetchone():
+            raise ApiError(409,"你已是此組織管理者")
+    else:
+        oid=None
+        name=text_field(b,"organization_name",100)
+        if conn.execute("SELECT 1 FROM organization WHERE lower(trim(organization_name))=lower(?)",(name,)).fetchone():
+            raise ApiError(409,"組織已存在，請選擇既有組織；若尚未開放請聯絡管理員")
+    if conn.execute("""SELECT 1 FROM organization_request WHERE user_id=? AND status='Pending'
+        AND ((organization_id=? AND ? IS NOT NULL) OR (organization_id IS NULL AND lower(organization_name)=lower(?)))""",(user['user_id'],oid,oid,name)).fetchone():
+        raise ApiError(409,"已有待審核申請")
+    rid=conn.execute("INSERT INTO organization_request(user_id,organization_id,organization_name,reason,created_at) VALUES(?,?,?,?,?)",
+        (user['user_id'],oid,name,reason,stamp(now()))).lastrowid
+    return {'request':dict(conn.execute('SELECT * FROM organization_request WHERE request_id=?',(rid,)).fetchone())}
+
+
+def review_organization_request(conn,user,rid,b):
+    status=enum(b,'status',('Approved','Rejected'))
+    note=text_field(b,'review_note',2000,required=False) or ''
+    r=conn.execute("SELECT * FROM organization_request WHERE request_id=?",(rid,)).fetchone()
+    if not r: raise ApiError(404,'找不到申請')
+    if r['status']!='Pending': raise ApiError(409,'此申請已審核')
+    oid=r['organization_id']
+    if status=='Approved':
+        if not user_profile(conn,r['user_id']): raise ApiError(409,'申請帳號已停用')
+        if oid:
+            if not conn.execute("SELECT 1 FROM organization WHERE organization_id=? AND status='Approved'",(oid,)).fetchone():
+                raise ApiError(409,'組織目前未核准或已停用')
+        else:
+            if conn.execute('SELECT 1 FROM organization WHERE lower(trim(organization_name))=lower(?)',(r['organization_name'],)).fetchone():
+                raise ApiError(409,'同名組織已存在，請退回並請學生選擇既有組織重新申請')
+            oid=conn.execute("INSERT INTO organization(organization_name,description,created_at,status) VALUES(?,?,?,'Approved')",
+                (r['organization_name'],'',stamp(now()))).lastrowid
+        set_membership(conn, oid, r['user_id'], 'Manager', 'Active', user['user_id'], legacy_request_id=rid)
+    conn.execute("UPDATE organization_request SET status=?,organization_id=?,reviewed_at=?,reviewed_by=?,review_note=? WHERE request_id=?",
+        (status,oid,stamp(now()),user['user_id'],note,rid))
+    return {'ok':True}
+
+
+def application_list(conn, user):
+    uid = user["user_id"]
+    creation = rows(conn, """SELECT a.*,u.user_name AS applicant_name FROM organization_application a
+        JOIN user_account u USING(user_id) WHERE a.user_id=? OR ? ORDER BY a.application_id DESC""", (uid, user["is_admin"]))
+    membership = rows(conn, """SELECT a.*,o.organization_name,u.user_name AS applicant_name
+        FROM membership_application a JOIN organization o USING(organization_id)
+        JOIN user_account u USING(user_id)
+        WHERE a.user_id=? OR (NOT ? AND EXISTS (
+            SELECT 1 FROM organization_member m
+            WHERE m.organization_id=a.organization_id AND m.user_id=?
+            AND m.status='Active' AND m.member_role='Manager'))
+        ORDER BY a.application_id DESC""", (uid, user["is_admin"], uid))
+    return {"creation": creation, "membership": membership}
+
+
+def require_applicant(user):
+    require_user(user)
+    if user["is_admin"]:
+        raise ApiError(403, "平台營運者不能提出組織或成員申請")
+
+
+def check_organization_name(conn, name):
+    names = conn.execute("""SELECT organization_name FROM organization
+        UNION ALL SELECT organization_name FROM organization_application WHERE status='Pending'""")
+    normalized = name.strip().casefold()
+    if any(row[0].strip().casefold() == normalized for row in names):
+        raise ApiError(409, "已有同名組織或待審核申請")
+
+
+def submit_creation(conn, user, body):
+    if "organization_id" in body:
+        raise ApiError(400, "成立申請不能選擇既有組織")
+    name = text_field(body, "organization_name", 100)
+    check_organization_name(conn, name)
+    verification = text_field(body, "verification_note", 2000, required=False)
+    if body.get("verification_url"):
+        verification = url_field(body, "verification_url")
+    if not verification:
+        raise ApiError(400, "請提供驗證網址或佐證說明")
+    ident = conn.execute("""INSERT INTO organization_application(
+        user_id,organization_name,organization_type,description,applicant_position,
+        qualification,contact_email,verification_note,created_at) VALUES(?,?,?,?,?,?,?,?,?)""",
+        (user["user_id"], name, enum(body, "organization_type", ("StudentAssociation","Club","Team","Other")),
+         text_field(body, "description", 12000), text_field(body, "applicant_position", 100),
+         text_field(body, "qualification", 2000), email_field({"email": body.get("contact_email")}),
+         verification, stamp(now()))).lastrowid
+    return {"application_id": ident}
+
+
+def check_membership_target(conn, oid, uid, kind):
+    membership = conn.execute("""SELECT member_role FROM organization_member
+        WHERE organization_id=? AND user_id=? AND status='Active'""", (oid, uid)).fetchone()
+    if kind == "Promotion" and (not membership or membership[0] != "Member"):
+        raise ApiError(409, "只有在任的一般成員可申請升任")
+    if kind == "Join" and membership:
+        raise ApiError(409, "你已是此組織成員")
+
+
+def submit_membership(conn, user, body):
+    oid = number(body.get("organization_id"), "組織")
+    kind = enum(body, "application_type", ("Join", "Promotion"))
+    role = enum(body, "target_role", ("Member", "Manager"))
+    if kind == "Promotion" and role != "Manager":
+        raise ApiError(400, "升任申請的目標角色必須是負責人")
+    qualification = text_field(body, "qualification", 2000, required=role == "Manager") or ""
+    if not conn.execute("SELECT 1 FROM organization WHERE organization_id=? AND status='Approved'", (oid,)).fetchone():
+        raise ApiError(409, "此組織目前不接受申請")
+    check_membership_target(conn, oid, user["user_id"], kind)
+    ident = conn.execute("""INSERT INTO membership_application(
+        user_id,organization_id,application_type,target_role,qualification,created_at) VALUES(?,?,?,?,?,?)""",
+        (user["user_id"], oid, kind, role, qualification, stamp(now()))).lastrowid
+    return {"application_id": ident}
+
+
+def decide_application(conn, user, kind, ident, action, body):
+    # dispatch acquires BEGIN IMMEDIATE before reading permissions or application state.
+    creation = kind == "creation"
+    table = "organization_application" if creation else "membership_application"
+    application = conn.execute(f"SELECT * FROM {table} WHERE application_id=?", (ident,)).fetchone()
+    if application is None:
+        raise ApiError(404, "找不到申請")
+    actor, applicant = user["user_id"], application["user_id"]
+    if action == "withdraw":
+        if actor != applicant:
+            raise ApiError(403, "僅申請人可以撤回申請")
+    elif actor == applicant:
+        raise ApiError(403, "不能審核自己的申請")
+    elif creation:
+        require_admin(user)
+    elif user["is_admin"] or not conn.execute("""SELECT 1 FROM organization_member
+            WHERE organization_id=? AND user_id=? AND member_role='Manager' AND status='Active'""",
+            (application["organization_id"], actor)).fetchone():
+        raise ApiError(403, "僅該組織的在任負責人可審核")
+
+    if application["status"] != "Pending":
+        raise ApiError(409, "此申請已處理")
+    at = stamp(now())
+    if action == "withdraw":
+        conn.execute(f"UPDATE {table} SET status='Withdrawn',withdrawn_at=? WHERE application_id=?", (at, ident))
+        return {"ok": True}
+
+    status = enum(body, "status", ("Approved", "Rejected"))
+    note = text_field(body, "review_note", 2000, required=status == "Rejected") or ""
+    oid = application["organization_id"]
+    if status == "Approved":
+        require_applicant(user_profile(conn, applicant))
+        if creation:
+            existing = conn.execute("SELECT organization_name FROM organization")
+            name = application["organization_name"]
+            if any(row[0].strip().casefold() == name.strip().casefold() for row in existing):
+                raise ApiError(409, "同名組織已存在")
+            oid = conn.execute("""INSERT INTO organization(
+                organization_name,organization_type,description,created_at,status) VALUES(?,?,?,?,'Approved')""",
+                (name, application["organization_type"], application["description"], at)).lastrowid
+        else:
+            if not conn.execute("SELECT 1 FROM organization WHERE organization_id=? AND status='Approved'", (oid,)).fetchone():
+                raise ApiError(409, "此組織目前不接受核准")
+            check_membership_target(conn, oid, applicant, application["application_type"])
+    changes = "status=?,reviewed_at=?,reviewed_by=?,review_note=?"
+    params = (status, at, actor, note)
+    if creation:
+        changes += ",organization_id=?"
+        params += (oid,)
+    conn.execute(f"UPDATE {table} SET {changes} WHERE application_id=?", (*params, ident))
+    if status == "Approved":
+        if creation:
+            set_membership(conn, oid, applicant, "Manager", "Active", actor, organization_application_id=ident)
+        else:
+            set_membership(conn, oid, applicant, application["target_role"], "Active", actor, membership_application_id=ident)
+    return {"ok": True}
+
+
+def closure_requests(conn, user):
+    return rows(conn, """SELECT r.*,o.organization_name,u.user_name AS applicant_name
+        FROM organization_closure_request r JOIN organization o USING(organization_id)
+        JOIN user_account u USING(user_id)
+        WHERE ? OR r.user_id=? ORDER BY r.request_id DESC""",
+        (user["is_admin"], user["user_id"]))
+
+
+def submit_closure(conn, user, body):
+    require_applicant(user)
+    oid = number(body.get("organization_id"), "組織")
+    manager = next((o for o in user["organizations"]
+                    if o["organization_id"] == oid and o["member_role"] == "Manager"), None)
+    if not manager:
+        raise ApiError(403, "僅該組織的在任負責人可申請關閉")
+    if manager["status"] != "Approved":
+        raise ApiError(409, "組織目前無法提出關閉申請")
+    reason = text_field(body, "reason", 2000)
+    ident = conn.execute("""INSERT INTO organization_closure_request
+        (user_id,organization_id,reason,created_at) VALUES(?,?,?,?)""",
+        (user["user_id"], oid, reason, stamp(now()))).lastrowid
+    conn.execute("UPDATE organization SET status='Closing' WHERE organization_id=?", (oid,))
+    return {"request_id": ident}
+
+
+def decide_closure(conn, user, ident, action, body):
+    request = conn.execute("""SELECT r.*,o.status AS organization_status
+        FROM organization_closure_request r JOIN organization o USING(organization_id)
+        WHERE r.request_id=?""", (ident,)).fetchone()
+    if not request:
+        raise ApiError(404, "找不到關閉申請")
+    actor = user["user_id"]
+    if action == "withdraw":
+        if actor != request["user_id"]:
+            raise ApiError(403, "只有申請人可以撤回")
+    else:
+        require_admin(user)
+        if actor == request["user_id"]:
+            raise ApiError(403, "不能審核自己的申請")
+    if request["status"] != "Pending" or request["organization_status"] != "Closing":
+        raise ApiError(409, "此關閉申請已處理或組織狀態已變更")
+    oid, at = request["organization_id"], stamp(now())
+    if action == "withdraw":
+        conn.execute("""UPDATE organization_closure_request SET status='Withdrawn',withdrawn_at=?
+            WHERE request_id=?""", (at, ident))
+        conn.execute("UPDATE organization SET status='Approved' WHERE organization_id=?", (oid,))
+        return {"ok": True}
+
+    status = enum(body, "status", ("Approved", "Rejected"))
+    note = text_field(body, "review_note", 2000, required=status == "Rejected") or ""
+    if status == "Approved":
+        if conn.execute("""SELECT 1 FROM event WHERE organization_id=?
+            AND status='Published' AND end_time>? LIMIT 1""", (oid, at)).fetchone():
+            raise ApiError(409, "仍有已發布且尚未結束的活動，請先取消或等待活動結束")
+        reason = "組織已關閉"
+        conn.execute("""UPDATE membership_application
+            SET status='Rejected',reviewed_at=?,reviewed_by=?,review_note=?
+            WHERE organization_id=? AND status='Pending'""", (at, actor, reason, oid))
+        conn.execute("""UPDATE organization_request
+            SET status='Rejected',reviewed_at=?,reviewed_by=?,review_note=?
+            WHERE organization_id=? AND status='Pending'""", (at, actor, reason, oid))
+    conn.execute("""UPDATE organization_closure_request
+        SET status=?,reviewed_at=?,reviewed_by=?,review_note=? WHERE request_id=?""",
+        (status, at, actor, note, ident))
+    conn.execute("UPDATE organization SET status=? WHERE organization_id=?",
+                 ("Closed" if status == "Approved" else "Approved", oid))
+    return {"ok": True}
+
+
 def route(events, method, path, query, body):
     conn, user = events.conn, events.user
+    if path == "/api/organization-closures":
+        require_user(user)
+        if method == "GET":
+            return {"requests": closure_requests(conn, user)}
+        if method == "POST":
+            return submit_closure(conn, user, body)
+    closure = re.fullmatch(r"/api/organization-closures/([0-9]{1,18})/(review|withdraw)", path)
+    if closure and method == "POST":
+        require_user(user)
+        return decide_closure(conn, user, int(closure[1]), closure[2], body)
+    match = re.fullmatch(r"/api/organizations/([0-9]{1,18})/membership/(resign|leave)", path)
+    if method == "POST" and match:
+        require_user(user)
+        return change_own_membership(conn, user, int(match[1]), match[2])
+    if path == "/api/organization-applications" and method == "GET":
+        require_user(user)
+        return application_list(conn, user)
+    match = re.fullmatch(r"/api/organization-applications/(creation|membership)(?:/([0-9]{1,18})/(review|withdraw))?", path)
+    if method == "POST" and match:
+        kind, ident, action = match.groups()
+        if ident:
+            require_user(user)
+            return decide_application(conn, user, kind, int(ident), action, body)
+        require_applicant(user)
+        submit = submit_creation if kind == "creation" else submit_membership
+        return submit(conn, user, body)
+    if path == "/api/organization-requests":
+        require_user(user)
+        if method == "GET": return {"requests": organization_requests(conn,user["user_id"])}
+        if method == "POST": return submit_organization_request(conn,user,body)
     if method == "GET" and path == "/api/me":
         return {"user": user}
     if method == "GET" and path == "/api/meta":
@@ -526,8 +964,29 @@ def route(events, method, path, query, body):
         return events.mine()
     if path == "/api/admin" or path.startswith("/api/admin/"):
         require_admin(user)
+        request_match=re.fullmatch(r"/api/admin/organization-requests/([0-9]{1,18})",path)
+        if method == "POST" and request_match:
+            return review_organization_request(conn,user,int(request_match[1]),body)
         if method == "GET" and path == "/api/admin":
-            return admin_overview(events)
+            try:
+                return admin_overview(events)
+            except (OSError, RuntimeError, ValueError) as exc:
+                raise ApiError(503, "行為統計暫時無法使用") from exc
+        if method == "GET" and path == "/api/admin/accounts":
+            phrase = text_field(query, "q", 150, required=False) or ""
+            return {"accounts": rows(conn, """SELECT user_id,user_name,email,account_status,created_at
+                FROM user_account WHERE instr(lower(email),lower(?))>0 OR instr(lower(user_name),lower(?))>0
+                ORDER BY user_id LIMIT 100""", (phrase, phrase)), "limit": 100}
+        if method == "POST" and path == "/api/admin/accounts/status":
+            uid = number(body.get("user_id"), "使用者")
+            status = enum(body, "account_status", ("Active", "Suspended", "Deactivated"))
+            if uid == user["user_id"]:
+                raise ApiError(409, "不可停用目前管理員帳號")
+            if status == "Deactivated":
+                protect_last_manager(conn, uid)
+            if not conn.execute("UPDATE user_account SET account_status=? WHERE user_id=?", (status, uid)).rowcount:
+                raise ApiError(404, "找不到帳號")
+            return {"ok": True}
         if method == "GET" and path == "/api/admin/activity":
             email = email_field(query)
             uid = conn.execute("SELECT user_id FROM user_account WHERE email=? COLLATE NOCASE",(email,)).fetchone()
@@ -539,7 +998,7 @@ def route(events, method, path, query, body):
                 favorites=rows(conn,"""SELECT e.event_id,e.title,f.created_at FROM favorite f JOIN event e USING(event_id)
                     WHERE f.user_id=? ORDER BY f.created_at DESC""",(uid[0],)))
         if method == "POST" and path == "/api/admin/members":
-            admin_member(conn,body)
+            admin_member(conn,body,user["user_id"])
             return {"ok": True}
         match = re.fullmatch(r"/api/admin/(categories|organizations)(?:/([0-9]{1,18}))?", path)
         if match and ((method == "POST" and not match[2]) or (method == "PUT" and match[2])):

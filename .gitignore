@@ -7,3 +7,8 @@ behavior
 behavior.*
 *.zip
 !demo-backup.zip
+
+# Local P6 datasets and validation manifests
+/p6-data/
+p6-manifest.json
+.p6-incomplete
