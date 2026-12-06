@@ -370,6 +370,8 @@ Use a separate benchmark dataset if larger volumes are needed. Do not contaminat
 
 ## 11. SQL and Analytics
 
+P7 queries and reproducible execution are documented in [docs/p7-analysis.md](docs/p7-analysis.md) and [p7_analysis.py](p7_analysis.py).
+
 Provide executable, schema-compatible queries even if runtime implementation uses ORM.
 
 At least 5 core operations:
