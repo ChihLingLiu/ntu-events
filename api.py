@@ -14,7 +14,7 @@ from settings import RANKING_DAYS
 import db
 import ntu_event_sync
 from memberships import set_membership
-from event_queries import can_manage, reports, select_events
+from event_queries import campus_event_page, can_manage, reports, select_events
 
 ZONE = db.TAIPEI
 SESSION_LIFETIME = 12 * 3600
@@ -326,16 +326,26 @@ class Events:
         size = min(number(query.get("page_size", 12), "每頁筆數"), 100)
         p.update(size=size, offset=min((page-1)*size,2**63-1))
         where = " AND ".join(filters)
-        total = self.conn.execute(
-            f"SELECT COUNT(*) FROM event e LEFT JOIN venue v ON e.venue_id=v.venue_id WHERE {where}", p
-        ).fetchone()[0]
-        events = select_events(self.conn, self.user, p, where, order, "LIMIT :size OFFSET :offset")
+        directory = None
+        if query.get("include_official") == "1":
+            try:
+                directory = ntu_event_sync.directory()
+            except (OSError, sqlite3.Error):
+                pass  # The platform catalog is still available without the feed.
+        if directory and directory["events"] and sort == "upcoming":
+            events, total = campus_event_page(self.conn, self.user, p, where, directory["events"])
+        else:
+            total = self.conn.execute(
+                f"SELECT COUNT(*) FROM event e LEFT JOIN venue v ON e.venue_id=v.venue_id WHERE {where}", p
+            ).fetchone()[0]
+            events = select_events(self.conn, self.user, p, where, order, "LIMIT :size OFFSET :offset")
         if phrase and page == 1 and self.visitor:
             try:
                 analytics.record_search(phrase, self.visitor)
             except (OSError, RuntimeError, ValueError):
                 self.analytics_available = False
         return dict(events=events,total=total,page=page,page_size=size,
+                    **({"official_directory": directory} if query.get("include_official") == "1" else {}),
                     analytics_available=self.analytics_available,
                     ranking_policy=dict(days=RANKING_DAYS, window_hours=RANKING_DAYS * 24, includes_ended=False))
 

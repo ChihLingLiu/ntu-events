@@ -99,17 +99,32 @@ function bookmark(e) {
   return `<button type="button" data-action="favorite" data-id="${numericId(e.event_id)}" data-active="${e.is_favorite?'0':'1'}"
    class="icon-btn ${e.is_favorite?'saved':''}" aria-pressed="${!!e.is_favorite}" aria-label="${e.is_favorite?'取消收藏':'收藏'}：${escapeHTML(e.title)}">${icon('bookmark')}</button>`;
 }
+function cardArt(date, rank=null) {
+  const parts=date.split('-');
+  return `<div class="card-art"><div class="art-lines" aria-hidden="true"></div><time class="date-stamp" datetime="${escapeHTML(date)}">
+    <strong>${escapeHTML(parts[2])}</strong><small>${escapeHTML(parts[1])} 月<span>${escapeHTML(parts[0])}</span></small></time>
+    ${rank!==null?`<span class="rank">第 ${rank} 名</span>`:''}</div>`;
+}
+function officialCard(e) {
+  const o=e.official;
+  const period=o.start_date===o.end_date ? dateText(o.start_date) : `${dateText(o.start_date)} 至 ${dateText(o.end_date)}`;
+  return `<article class="card theme2">${cardArt(o.start_date)}
+    <div class="card-main"><div class="card-top"><span class="tag official-tag">臺大官方活動</span></div>
+    <h3><a class="card-title" href="${safeLink(o.official_url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(o.title)}</a></h3>
+    <div class="meta"><span>${icon('clock')}${period}</span><span>場次與報名請見臺大官網</span>
+    ${e.event_id?`<a class="local-session" href="#event/${numericId(e.event_id)}">查看站內活動詳情</a>`:''}</div></div>
+    ${e.event_id?bookmark(e):''}</article>`;
+}
 function cards(items, none, offset=null, personal=false) {
   if(!items.length)return empty(none);
   return `<div class="cards">${items.map((e,i)=>{
-    const date=String(e.start_time||'').slice(0,10), parts=date.split('-'), id=numericId(e.event_id);
+    if(e.official) return officialCard(e);
+    const date=String(e.start_time||'').slice(0,10), id=numericId(e.event_id);
     const cat=(e.categories||[]).map(c=>escapeHTML(c.category_name)).join(' / ');
     const label=personal && e.registration_status && e.status==='Published'?words[e.registration_status]:registrationState(e)[0];
     const venue=e.location_type==='Online'?'線上活動':(e.venue_name||'實體場地');
     return `<article class="card theme${(numericId(e.categories?.[0]?.category_id)||id)%6}">
-    <div class="card-art"><div class="art-lines" aria-hidden="true"></div><time class="date-stamp" datetime="${escapeHTML(date)}">
-    <strong>${escapeHTML(parts[2])}</strong><small>${escapeHTML(parts[1])} 月<span>${escapeHTML(parts[0])}</span></small></time>
-    ${offset!==null?`<span class="rank">第 ${offset+i+1} 名</span>`:''}</div>
+    ${cardArt(date, offset===null?null:offset+i+1)}
     <div class="card-main"><div class="card-top"><span class="tag">${cat||'活動'}</span><span class="status ${registrationState(e)[1]}">${escapeHTML(label)}</span></div>
     <h3><a class="card-title" href="#event/${id}">${escapeHTML(e.title)}</a></h3>
     <div class="meta"><span>${icon('clock')}${dateText(e.start_time)}</span><span>${icon('pin')}${escapeHTML(venue)}</span>
@@ -154,14 +169,13 @@ function officialDirectory(data) {
 async function explore(ranking=false){
   const number=revision; const f=ranking?{sort:rankingSort,page:rankingPage}:state.filters;
   const params=new URLSearchParams();for (const [k,v] of Object.entries(f))if(v)params.set(k,v); params.set('page_size','12');
-  const [data, official] = await Promise.all([
-    api('/events?'+params), ranking ? null : api('/official-events').catch(()=>null)
-  ]);
+  if(!ranking) params.set('include_official','1');
+  const data = await api('/events?'+params);
   rankingPolicy=data.ranking_policy || rankingPolicy;
   if(number!==revision)return;
   const head=ranking?`<div class="section-head"><span class="eyebrow">CAMPUS CHARTS</span><h1 class="page-title">活動排行榜</h1></div>
   <div class="pills">${[['popular','近期熱門'],['registrations','報名人數']].map(([id,t])=>btn('ranking-sort',t,`data-id="${id}" aria-pressed="${id===rankingSort}"`,'pill-button '+(id===rankingSort?'on':''))).join('')}</div>
-  <p class="muted">${rankingSort==='popular'?`只列即將開始的公開活動，依過去 ${Number(rankingPolicy.window_hours)} 小時內符合資格的不重複瀏覽者數排序。`:'依站內有效報名人數排序。'}</p>`:hero+officialDirectory(official)+searchForm();
+  <p class="muted">${rankingSort==='popular'?`只列即將開始的公開活動，依過去 ${Number(rankingPolicy.window_hours)} 小時內符合資格的不重複瀏覽者數排序。`:'依站內有效報名人數排序。'}</p>`:hero+officialDirectory(data.official_directory)+searchForm();
   main.innerHTML=head+`<p class="result-count">共 ${Number(data.total).toLocaleString()} 場活動</p>`+
     cards(data.events,'沒有符合條件的活動，請調整搜尋條件。',ranking?(data.page-1)*data.page_size:null)+pageLinks(data);
 }

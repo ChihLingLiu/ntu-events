@@ -17,3 +17,6 @@ dialog{width:min(460px,calc(100% - 32px));padding:30px;border:1px solid var(--li
 .official-directory ul { padding-inline-start: 1.4rem; }
 .official-directory li { margin-block: .6rem; }
 .official-directory small { display: inline-block; margin-inline-start: .4rem; }
+
+.official-tag { padding: .15rem .55rem; border-radius: 1rem; background: #174e40; color: #fff; }
+.local-session { position: relative; z-index: 1; text-decoration: underline; }

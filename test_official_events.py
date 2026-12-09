@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -6,6 +7,10 @@ from email.message import Message
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from contextlib import closing
+
+import api
+import db
 import ntu_event_sync as feed
 
 
@@ -54,6 +59,31 @@ class OfficialEventsTest(unittest.TestCase):
             with self.assertRaises(sqlite3.IntegrityError):
                 feed.sync(self.path)
         self.assertEqual(feed.directory(), before)
+
+    def test_campus_cards_search_pagination_and_overlap(self):
+        with patch.dict(os.environ, {"NTU_DATA_DIR": str(self.path.parent)}):
+            db.init_db()
+            with closing(db.connect()) as conn:
+                events = api.Events(conn, None, None)
+                original = events.browse({})["total"]
+                sample = [("2026H200_01", "官方更新標題"), ("NEW_2", "新增講座")]
+                with patch.object(feed, "urlopen", return_value=response(sample)):
+                    feed.sync(self.path)
+                query = {"include_official": "1", "page_size": 100}
+                first = events.browse(query)
+                second = events.browse(dict(query, page=2))
+                cards = first["events"] + second["events"]
+                self.assertEqual(first["total"], original + 1)
+                self.assertEqual(len(cards), first["total"])
+                official = {e["official"]["title"]: e for e in cards if "official" in e}
+                self.assertEqual(set(official), {title for _, title in sample})
+                self.assertIn("event_id", official["官方更新標題"])
+                self.assertNotIn("event_id", official["新增講座"])
+                match = events.browse(dict(query, q="新增講座", date="2026-12-11"))
+                self.assertEqual(match["total"], 1)
+                self.assertEqual(match["events"][0]["official"]["title"], "新增講座")
+                self.assertEqual(events.browse(dict(query, q="新增講座", date="2026-12-12"))["total"], 0)
+                self.assertEqual(events.browse(dict(query, q="新增講座", category_id=1))["total"], 0)
 
     def test_worker_retries_at_six_hours_after_network_failure(self):
         stop = Mock()

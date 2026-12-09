@@ -556,6 +556,9 @@ Final response to user: phase status, changes, actual tests, remaining issues an
 - The homepage reads an atomic SQLite snapshot via `/api/official-events`. External registration stays on the source site. The rebuildable cache is separate from the course schema and backups.
 - Verification on macOS: 115 tests passed. The new tests cover duplicate fetches, changed and removed entries, rollback, and the six-hour retry interval using a simulated clock wait. Live server and browser verification showed 23 official activities and their source links. Continuous operation over six real hours was not observed.
 
+- Follow-up on the same branch from `0bc54e9`: the date-sorted campus card grid includes the official snapshot with source badges, name/date search, stable pagination, and official links. A matching published platform entry retains its detail link and favorite control. The existing directory and platform-only rankings remain available.
+- Verified 116 tests, JavaScript syntax, and the live homepage. Across all pages, the 23 source URLs appeared once each in 157 cards, including one matching platform entry.
+
 Current phase: P9 — technical integration verified; course submission PARTIAL
 
 Branch: `feature/p9-integration-delivery` from `develop` at `715754d`.
