@@ -75,12 +75,15 @@ def campus_event_page(conn, user, params, where, official):
         ), source AS (
             SELECT j.key AS idx, json_extract(j.value,'$.official_url') AS url,
                    json_extract(j.value,'$.title') AS title,
+                   json_extract(j.value,'$.other_links') AS other_links,
                    json_extract(j.value,'$.start_date') AS start_day,
                    json_extract(j.value,'$.end_date') AS end_day
             FROM json_each(:official_json) j
         ), paired AS (
             SELECT s.*, (SELECT MIN(e.event_id) FROM event e
-                         WHERE e.status='Published' AND e.registration_url=s.url) AS local_id
+                         WHERE e.status='Published' AND e.registration_url IS NOT NULL AND (e.registration_url=s.url OR
+                               e.registration_url IN (SELECT json_extract(value,'$.url')
+                                                      FROM json_each(s.other_links)))) AS local_id
             FROM source s
         ), catalog AS (
             SELECT event_id, NULL AS idx, start_time, end_time FROM local

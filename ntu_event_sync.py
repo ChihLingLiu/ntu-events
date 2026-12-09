@@ -3,6 +3,7 @@ import logging
 import os
 import re
 import sqlite3
+import xml.etree.ElementTree as ET
 from contextlib import closing
 from datetime import date, datetime, timezone
 from html.parser import HTMLParser
@@ -14,6 +15,7 @@ from db import ROOT
 
 BASE = "https://my.ntu.edu.tw/actregister/"
 SOURCE = BASE + "actionList.aspx"
+BULLETIN = "https://ann.cc.ntu.edu.tw/asp/sort_rss.asp?rss_flag=99"
 
 
 class EventList(HTMLParser):
@@ -64,18 +66,44 @@ class EventList(HTMLParser):
             self.in_list = False
 
 
-def collect():
-    request = Request(SOURCE, headers={"User-Agent": "NTU-Events-CourseProject/1.0"})
+def fetch(url):
+    request = Request(url, headers={"User-Agent": "NTU-Events-CourseProject/1.0"})
     with urlopen(request, timeout=30) as response:
         data = response.read(4_000_001)
         if len(data) > 4_000_000:
             raise ValueError("來源頁面超出大小限制")
-        parser = EventList()
-        parser.feed(data.decode(response.headers.get_content_charset() or "utf-8"))
-        parser.close()
+        return data.decode(response.headers.get_content_charset() or "utf-8-sig")
+
+
+def collect():
+    parser = EventList()
+    parser.feed(fetch(SOURCE))
+    parser.close()
     if not parser.items or parser.in_list:
         raise ValueError("無法辨識完整的官方活動列表")
     return list(parser.items.values())
+
+
+def collect_bulletins():
+    channel = ET.fromstring(fetch(BULLETIN)).find("channel")
+    if channel is None or "近期" not in channel.findtext("title", ""):
+        raise ValueError("無法辨識校園公佈欄的近期活動 RSS")
+    rows = {}
+    for item in channel.findall("item"):
+        if item.findtext("category", "").strip() not in {"活動", "演講", "研討會"}:
+            continue
+        title = " ".join(item.findtext("title", "").split())
+        link = re.fullmatch(r"https?://ann\.cc\.ntu\.edu\.tw/asp/showContent\.asp\?num=([0-9]+)",
+                            item.findtext("link", "").strip(), re.I)
+        if not link or not title:
+            raise ValueError("公佈欄活動缺少標題或有效公告編號")
+        start, end = (datetime.strptime(item.findtext(field, "").strip(), "%Y/%m/%d").date().isoformat()
+                      for field in ("BeginDate", "EndDate"))
+        if start > end:
+            raise ValueError("公佈欄活動起訖日期異常")
+        key = "ann:" + link[1]
+        rows[key] = (key, title, start, end, "https://ann.cc.ntu.edu.tw/asp/Show.asp?num=" + link[1])
+    return list(rows.values())
 
 
 INTERVAL_SECONDS = 6 * 3600
@@ -95,12 +123,13 @@ def open_cache(path):
     return conn
 
 
-def sync(path):
-    rows = collect()
+def sync(path, source=SOURCE):
+    rows = collect_bulletins() if source == BULLETIN else collect()
     seen = datetime.now(timezone.utc).isoformat(timespec="seconds")
     # Publish the complete directory in one transaction, including removals.
     with closing(open_cache(path)) as conn, conn:
-        conn.execute("DELETE FROM official_event")
+        # Original registration IDs contain no colon; old caches remain readable.
+        conn.execute("DELETE FROM official_event WHERE (act_id GLOB 'ann:*') = ?", (source == BULLETIN,))
         conn.executemany("INSERT INTO official_event VALUES (?, ?, ?, ?, ?, ?)",
                          [(*row, seen) for row in rows])
     return len(rows)
@@ -108,20 +137,40 @@ def sync(path):
 
 def directory():
     with closing(open_cache(cache_path())) as conn:
-        rows = conn.execute("""SELECT title, start_date, end_date, official_url, last_seen
-                               FROM official_event ORDER BY start_date, act_id""").fetchall()
-    return {"events": [dict(row) for row in rows], "source": SOURCE,
-            "last_sync": rows[0]["last_seen"] if rows else None}
+        rows = conn.execute("""SELECT title, start_date, end_date, official_url, last_seen,
+                                      CASE WHEN act_id GLOB 'ann:*' THEN '臺大校園公佈欄'
+                                           ELSE '臺大活動報名系統' END AS source_name
+                               FROM official_event ORDER BY start_date, (act_id GLOB 'ann:*'), act_id DESC""").fetchall()
+    # Identical dated notices can be reposted. Keep every original link, with
+    # a registration page as the primary destination when both sites list it.
+    entries = {}
+    for row in rows:
+        key = (row["title"], row["start_date"], row["end_date"])
+        if key not in entries:
+            entries[key] = dict(row, other_links=[])
+        else:
+            entries[key]["other_links"].append({"url": row["official_url"], "source": row["source_name"]})
+    return {"events": list(entries.values()), "source": SOURCE,
+            "last_sync": max((row["last_seen"] for row in rows), default=None)}
+
+
+def sync_sources(path):
+    counts = {}
+    for source in (SOURCE, BULLETIN):
+        try:
+            counts[source] = sync(path, source)
+        except (OSError, HTTPException, ValueError, ET.ParseError, sqlite3.Error) as exc:
+            logging.warning("同步失敗 %s：%s", source, exc)
+    return counts
 
 
 def watch(stop):
     while not stop.is_set():
-        try:
-            sync(cache_path())
-        except (OSError, HTTPException, ValueError, sqlite3.Error) as exc:
-            logging.warning("臺大官方活動同步失敗：%s", exc)
+        sync_sources(cache_path())
         stop.wait(INTERVAL_SECONDS)
 
 
 if __name__ == "__main__":
-    print(f"已同步 {sync(cache_path())} 場臺大官方活動")
+    counts = sync_sources(cache_path())
+    print(f"本次成功同步 {len(counts)} 個來源，共 {sum(counts.values())} 筆活動")
+    raise SystemExit(0 if len(counts) == 2 else 1)

@@ -559,6 +559,9 @@ Final response to user: phase status, changes, actual tests, remaining issues an
 - Follow-up on the same branch from `0bc54e9`: the date-sorted campus card grid includes the official snapshot with source badges, name/date search, stable pagination, and official links. A matching published platform entry retains its detail link and favorite control. The existing directory and platform-only rankings remain available.
 - Verified 116 tests, JavaScript syntax, and the live homepage. Across all pages, the 23 source URLs appeared once each in 157 cards, including one matching platform entry.
 
+- Bulletin source completed on `feature/ntu-event-sync` from `2718f69`. The six-hour worker reads the campus bulletin's recent activities RSS and uses its BeginDate/EndDate fields. Each source refreshes its own rows transactionally. Cards group exact titles and date ranges and retain the source links.
+- Live verification: 81 bulletin records and 23 registration records produced 100 official cards. All 104 source links were present across the paged catalog. Browser verification showed the bulletin attribution and original link. All 117 tests passed.
+
 Current phase: P9 — technical integration verified; course submission PARTIAL
 
 Branch: `feature/p9-integration-delivery` from `develop` at `715754d`.

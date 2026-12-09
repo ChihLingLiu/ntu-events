@@ -111,7 +111,8 @@ function officialCard(e) {
   return `<article class="card theme2">${cardArt(o.start_date)}
     <div class="card-main"><div class="card-top"><span class="tag official-tag">臺大官方活動</span></div>
     <h3><a class="card-title" href="${safeLink(o.official_url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(o.title)}</a></h3>
-    <div class="meta"><span>${icon('clock')}${period}</span><span>場次與報名請見臺大官網</span>
+    <div class="meta"><span>${icon('clock')}${period}</span><span>來源：${escapeHTML(o.source_name)}</span>
+    ${(o.other_links||[]).map(link=>`<a class="local-session" href="${safeLink(link.url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(link.source)}原文</a>`).join('')}
     ${e.event_id?`<a class="local-session" href="#event/${numericId(e.event_id)}">查看站內活動詳情</a>`:''}</div></div>
     ${e.event_id?bookmark(e):''}</article>`;
 }
@@ -164,7 +165,7 @@ function officialDirectory(data) {
     <small>${dateText(e.start_date)}${e.end_date!==e.start_date?' 至 '+dateText(e.end_date):''}</small></li>`).join('')}</ul>` :
     '<p>尚未取得活動清單，請稍後重新整理，或直接查看官方活動總表。</p>';
   return `<details class="panel official-directory"><summary>臺大官方活動${rows.length?'（'+rows.length+' 場）':''}</summary>
-    <p class="muted">${updated?'最近同步 '+escapeHTML(updated)+'（臺北時間） · ':''}<a href="https://my.ntu.edu.tw/actregister/actionList.aspx" target="_blank" rel="noopener noreferrer">官方活動總表</a></p>${content}</details>`;
+    <p class="muted">${updated?'最近成功更新 '+escapeHTML(updated)+'（臺北時間） · ':''}<a href="https://my.ntu.edu.tw/actregister/actionList.aspx" target="_blank" rel="noopener noreferrer">活動報名系統</a> · <a href="https://ann.cc.ntu.edu.tw/" target="_blank" rel="noopener noreferrer">校園公佈欄</a></p>${content}</details>`;
 }
 async function explore(ranking=false){
   const number=revision; const f=ranking?{sort:rankingSort,page:rankingPage}:state.filters;

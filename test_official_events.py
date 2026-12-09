@@ -85,11 +85,38 @@ class OfficialEventsTest(unittest.TestCase):
                 self.assertEqual(events.browse(dict(query, q="新增講座", date="2026-12-12"))["total"], 0)
                 self.assertEqual(events.browse(dict(query, q="新增講座", category_id=1))["total"], 0)
 
+    def test_bulletin_rss_uses_event_dates_and_preserves_source_links(self):
+        item = """<item><title>講座</title><category>演講</category>
+            <link>http://ann.cc.ntu.edu.tw/asp/showContent.asp?num=123</link>
+            <pubDate>2026/12/01</pubDate><BeginDate>2026/12/10</BeginDate>
+            <EndDate>2026/12/11</EndDate></item>"""
+        def rss(items):
+            return '<rss><channel><title>台灣大學校園公佈欄【近期】</title>' + items + '</channel></rss>'
+        with patch.object(feed, "urlopen", return_value=response([("REG", "講座")])):
+            feed.sync(self.path)
+        with patch.object(feed, "fetch", return_value=rss(item + item + item.replace("演講", "徵才"))):
+            self.assertEqual(feed.sync(self.path, feed.BULLETIN), 1)
+        card, = feed.directory()["events"]
+        self.assertEqual((card["start_date"], card["end_date"]), ("2026-12-10", "2026-12-11"))
+        self.assertEqual(card["source_name"], "臺大活動報名系統")
+        self.assertEqual(card["other_links"], [{"url": "https://ann.cc.ntu.edu.tw/asp/Show.asp?num=123",
+                                               "source": "臺大校園公佈欄"}])
+        with patch.object(feed, "fetch", side_effect=[OSError("offline"), "<html>"]):
+            with self.assertLogs(level="WARNING"):
+                self.assertEqual(feed.sync_sources(self.path), {})
+        self.assertEqual(feed.directory()["events"], [card])
+        with patch.object(feed, "fetch", side_effect=[OSError("offline"), rss("")]):
+            with self.assertLogs(level="WARNING"):
+                self.assertEqual(feed.sync_sources(self.path), {feed.BULLETIN: 0})
+        remaining, = feed.directory()["events"]
+        self.assertEqual(remaining["official_url"], card["official_url"])
+        self.assertEqual(remaining["other_links"], [])
+
     def test_worker_retries_at_six_hours_after_network_failure(self):
         stop = Mock()
         stop.is_set.side_effect = [False, False, True]
-        with patch.object(feed, "sync", side_effect=[OSError("offline"), 2]) as sync:
+        with patch.object(feed, "sync", side_effect=[OSError("offline"), 2, 1, 2]) as sync:
             with self.assertLogs(level="WARNING"):
                 feed.watch(stop)
-        self.assertEqual(sync.call_count, 2)
+        self.assertEqual(sync.call_count, 4)
         self.assertEqual([args.args for args in stop.wait.call_args_list], [(21600,), (21600,)])
