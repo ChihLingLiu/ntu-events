@@ -142,15 +142,26 @@ function pageLinks(data) {
 let rankingPolicy={window_hours:168};
 let rankingSort='popular';
 let rankingPage=1;
+function officialDirectory(data) {
+  const updated = data?.last_sync && new Date(data.last_sync).toLocaleString('zh-TW', {timeZone:'Asia/Taipei'});
+  const rows = data?.events || [];
+  const content = rows.length ? `<ul>${rows.map(e => `<li><a href="${safeLink(e.official_url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(e.title)}</a>
+    <small>${dateText(e.start_date)}${e.end_date!==e.start_date?' 至 '+dateText(e.end_date):''}</small></li>`).join('')}</ul>` :
+    '<p>尚未取得活動清單，請稍後重新整理，或直接查看官方活動總表。</p>';
+  return `<details class="panel official-directory"><summary>臺大官方活動${rows.length?'（'+rows.length+' 場）':''}</summary>
+    <p class="muted">${updated?'最近同步 '+escapeHTML(updated)+'（臺北時間） · ':''}<a href="https://my.ntu.edu.tw/actregister/actionList.aspx" target="_blank" rel="noopener noreferrer">官方活動總表</a></p>${content}</details>`;
+}
 async function explore(ranking=false){
   const number=revision; const f=ranking?{sort:rankingSort,page:rankingPage}:state.filters;
   const params=new URLSearchParams();for (const [k,v] of Object.entries(f))if(v)params.set(k,v); params.set('page_size','12');
-  const data=await api('/events?'+params);
+  const [data, official] = await Promise.all([
+    api('/events?'+params), ranking ? null : api('/official-events').catch(()=>null)
+  ]);
   rankingPolicy=data.ranking_policy || rankingPolicy;
   if(number!==revision)return;
   const head=ranking?`<div class="section-head"><span class="eyebrow">CAMPUS CHARTS</span><h1 class="page-title">活動排行榜</h1></div>
   <div class="pills">${[['popular','近期熱門'],['registrations','報名人數']].map(([id,t])=>btn('ranking-sort',t,`data-id="${id}" aria-pressed="${id===rankingSort}"`,'pill-button '+(id===rankingSort?'on':''))).join('')}</div>
-  <p class="muted">${rankingSort==='popular'?`只列即將開始的公開活動，依過去 ${Number(rankingPolicy.window_hours)} 小時內符合資格的不重複瀏覽者數排序。`:'依站內有效報名人數排序。'}</p>`:hero+searchForm();
+  <p class="muted">${rankingSort==='popular'?`只列即將開始的公開活動，依過去 ${Number(rankingPolicy.window_hours)} 小時內符合資格的不重複瀏覽者數排序。`:'依站內有效報名人數排序。'}</p>`:hero+officialDirectory(official)+searchForm();
   main.innerHTML=head+`<p class="result-count">共 ${Number(data.total).toLocaleString()} 場活動</p>`+
     cards(data.events,'沒有符合條件的活動，請調整搜尋條件。',ranking?(data.page-1)*data.page_size:null)+pageLinks(data);
 }

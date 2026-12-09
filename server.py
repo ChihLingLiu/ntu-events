@@ -6,6 +6,7 @@ import re
 import secrets
 import sqlite3
 import sys
+import threading
 import traceback
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as BaseThreadingHTTPServer
@@ -15,6 +16,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import analytics
 import api
 import db
+import ntu_event_sync
 
 STATIC = Path(__file__).resolve().parent / "static"
 
@@ -147,11 +149,16 @@ def main():
     args = parser.parse_args()
     initialize(init_demo_behavior=args.init_demo_behavior)
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
+        stop_sync = threading.Event()
+        worker = threading.Thread(target=ntu_event_sync.watch, args=(stop_sync,), daemon=True)
+        worker.start()
         print(f"NTU Events  http://{args.host}:{server.server_port}", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             print("伺服器已停止", file=sys.stderr)
+        finally:
+            stop_sync.set()
 
 
 if __name__ == "__main__":

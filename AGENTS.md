@@ -550,6 +550,12 @@ Final response to user: phase status, changes, actual tests, remaining issues an
 
 ## 16. Current Progress (Agent-maintained)
 
+### Post-P9 feature — NTU official event directory (2026-12-09)
+
+- Feature complete on `feature/ntu-event-sync`, based on `develop` at `e4c150e`. The server synchronizes the public NTU activity directory at startup and every six hours while running.
+- The homepage reads an atomic SQLite snapshot via `/api/official-events`. External registration stays on the source site. The rebuildable cache is separate from the course schema and backups.
+- Verification on macOS: 115 tests passed. The new tests cover duplicate fetches, changed and removed entries, rollback, and the six-hour retry interval using a simulated clock wait. Live server and browser verification showed 23 official activities and their source links. Continuous operation over six real hours was not observed.
+
 Current phase: P9 — technical integration verified; course submission PARTIAL
 
 Branch: `feature/p9-integration-delivery` from `develop` at `715754d`.

@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 import analytics
 from settings import RANKING_DAYS
 import db
+import ntu_event_sync
 from memberships import set_membership
 from event_queries import can_manage, reports, select_events
 
@@ -933,6 +934,8 @@ def route(events, method, path, query, body):
         return {"user": user}
     if method == "GET" and path == "/api/meta":
         return metadata(conn)
+    if method == "GET" and path == "/api/official-events":
+        return ntu_event_sync.directory()
     if path == "/api/events":
         if method == "GET":
             return events.browse(query)
