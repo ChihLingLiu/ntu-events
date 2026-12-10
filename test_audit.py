@@ -40,7 +40,7 @@ class AuditTests(PlatformTests):
         clients=[]
         for i in range(6):
             c=self.client()
-            c.ok('/api/signup','POST',dict(email=f'race{i}@test.example',user_name=f'race{i}',password='Race2026!'))
+            c.signup(f'race{i}@test.example',f'race{i}','Race2026!')
             clients.append(c)
         for _ in range(5):
             _, path, _ = self.create_event(2)

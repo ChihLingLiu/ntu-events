@@ -68,9 +68,18 @@ function openAuth(mode='login',callback=null) {
   ${signing?'<label>使用者名稱<input name="user_name" maxlength="50" required autocomplete="nickname"></label>':''}
   <label>電子郵件<input type="email" name="email" required maxlength="255" autocomplete="email"></label>
   <label>密碼<input type="password" name="password" required ${signing?'minlength="8" autocomplete="new-password"':'autocomplete="current-password"'}></label>
-  <button class="btn primary" type="submit">${signing?'註冊並登入':'登入'}</button></form>
-  <div class="form-actions">${btn(signing?'auth-login':'auth-signup',signing?'已有帳號？登入':'建立新帳號','','quiet-btn')}</div>
-  ${signing?'':`<hr class="divider"><p class="muted">使用展示帳號（初始密碼：Demo2026!；改密碼後請手動輸入）</p><div class="demo-list">${[['student','學生一'],['student2','學生二'],['manager','組織管理者'],['admin','平台管理員']].map(([code,label])=>btn('demo-login',label,`data-demo="${code}"`)).join('')}</div><p class="muted">每個帳號都能以個人名義辦活動、報名其他人的活動；組織管理者另可代表已授權的社團或團隊發起活動。</p>`}`);
+  <button class="btn primary" type="submit">${signing?'寄送驗證碼':'登入'}</button></form>
+  <div class="form-actions">${btn(signing?'auth-login':'auth-signup',signing?'已有帳號？登入':'建立新帳號','','quiet-btn')}</div>`);
+}
+function openVerification({email, challenge_id}) {
+  popup(`<h2 id="modal-title">驗證電子郵件</h2>
+    <p>六位數驗證碼已寄到 ${escapeHTML(email)}，請在 10 分鐘內輸入。若未收到，可於 1 分鐘後重新寄送。</p>
+    <form id="auth-form" class="stack" data-mode="signup/verify" data-challenge="${escapeHTML(challenge_id)}">
+      <label>六位數驗證碼<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"></label>
+      <button class="btn primary" type="submit">驗證並登入</button>
+      <div class="form-actions">${btn('resend-code','重新寄送驗證碼')}${btn('auth-signup','重新填寫註冊資料','','quiet-btn')}</div>
+    </form>`);
+  $('#auth-form input[name=code]').focus();
 }
 function account() {
   const u=state.user;
@@ -99,17 +108,33 @@ function bookmark(e) {
   return `<button type="button" data-action="favorite" data-id="${numericId(e.event_id)}" data-active="${e.is_favorite?'0':'1'}"
    class="icon-btn ${e.is_favorite?'saved':''}" aria-pressed="${!!e.is_favorite}" aria-label="${e.is_favorite?'取消收藏':'收藏'}：${escapeHTML(e.title)}">${icon('bookmark')}</button>`;
 }
+function cardArt(date, rank=null) {
+  const parts=date.split('-');
+  return `<div class="card-art"><div class="art-lines" aria-hidden="true"></div><time class="date-stamp" datetime="${escapeHTML(date)}">
+    <strong>${escapeHTML(parts[2])}</strong><small>${escapeHTML(parts[1])} 月<span>${escapeHTML(parts[0])}</span></small></time>
+    ${rank!==null?`<span class="rank">第 ${rank} 名</span>`:''}</div>`;
+}
+function officialCard(e) {
+  const o=e.official;
+  const period=o.start_date===o.end_date ? dateText(o.start_date) : `${dateText(o.start_date)} 至 ${dateText(o.end_date)}`;
+  return `<article class="card theme2">${cardArt(o.start_date)}
+    <div class="card-main"><div class="card-top"><span class="tag official-tag">臺大官方活動</span></div>
+    <h3><a class="card-title" href="${safeLink(o.official_url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(o.title)}</a></h3>
+    <div class="meta"><span>${icon('clock')}${period}</span><span>來源：${escapeHTML(o.source_name)}</span>
+    ${(o.other_links||[]).map(link=>`<a class="local-session" href="${safeLink(link.url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(link.source)}原文</a>`).join('')}
+    ${e.event_id?`<a class="local-session" href="#event/${numericId(e.event_id)}">查看站內活動詳情</a>`:''}</div></div>
+    ${e.event_id?bookmark(e):''}</article>`;
+}
 function cards(items, none, offset=null, personal=false) {
   if(!items.length)return empty(none);
   return `<div class="cards">${items.map((e,i)=>{
-    const date=String(e.start_time||'').slice(0,10), parts=date.split('-'), id=numericId(e.event_id);
+    if(e.official) return officialCard(e);
+    const date=String(e.start_time||'').slice(0,10), id=numericId(e.event_id);
     const cat=(e.categories||[]).map(c=>escapeHTML(c.category_name)).join(' / ');
     const label=personal && e.registration_status && e.status==='Published'?words[e.registration_status]:registrationState(e)[0];
     const venue=e.location_type==='Online'?'線上活動':(e.venue_name||'實體場地');
     return `<article class="card theme${(numericId(e.categories?.[0]?.category_id)||id)%6}">
-    <div class="card-art"><div class="art-lines" aria-hidden="true"></div><time class="date-stamp" datetime="${escapeHTML(date)}">
-    <strong>${escapeHTML(parts[2])}</strong><small>${escapeHTML(parts[1])} 月<span>${escapeHTML(parts[0])}</span></small></time>
-    ${offset!==null?`<span class="rank">第 ${offset+i+1} 名</span>`:''}</div>
+    ${cardArt(date, offset===null?null:offset+i+1)}
     <div class="card-main"><div class="card-top"><span class="tag">${cat||'活動'}</span><span class="status ${registrationState(e)[1]}">${escapeHTML(label)}</span></div>
     <h3><a class="card-title" href="#event/${id}">${escapeHTML(e.title)}</a></h3>
     <div class="meta"><span>${icon('clock')}${dateText(e.start_time)}</span><span>${icon('pin')}${escapeHTML(venue)}</span>
@@ -142,15 +167,25 @@ function pageLinks(data) {
 let rankingPolicy={window_hours:168};
 let rankingSort='popular';
 let rankingPage=1;
+function officialDirectory(data) {
+  const updated = data?.last_sync && new Date(data.last_sync).toLocaleString('zh-TW', {timeZone:'Asia/Taipei'});
+  const rows = data?.events || [];
+  const content = rows.length ? `<ul>${rows.map(e => `<li><a href="${safeLink(e.official_url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(e.title)}</a>
+    <small>${dateText(e.start_date)}${e.end_date!==e.start_date?' 至 '+dateText(e.end_date):''}</small></li>`).join('')}</ul>` :
+    '<p>尚未取得活動清單，請稍後重新整理，或直接查看官方活動總表。</p>';
+  return `<details class="panel official-directory"><summary>臺大官方活動${rows.length?'（'+rows.length+' 場）':''}</summary>
+    <p class="muted">${updated?'最近成功更新 '+escapeHTML(updated)+'（臺北時間） · ':''}<a href="https://my.ntu.edu.tw/actregister/actionList.aspx" target="_blank" rel="noopener noreferrer">活動報名系統</a> · <a href="https://ann.cc.ntu.edu.tw/" target="_blank" rel="noopener noreferrer">校園公佈欄</a></p>${content}</details>`;
+}
 async function explore(ranking=false){
   const number=revision; const f=ranking?{sort:rankingSort,page:rankingPage}:state.filters;
   const params=new URLSearchParams();for (const [k,v] of Object.entries(f))if(v)params.set(k,v); params.set('page_size','12');
-  const data=await api('/events?'+params);
+  if(!ranking) params.set('include_official','1');
+  const data = await api('/events?'+params);
   rankingPolicy=data.ranking_policy || rankingPolicy;
   if(number!==revision)return;
   const head=ranking?`<div class="section-head"><span class="eyebrow">CAMPUS CHARTS</span><h1 class="page-title">活動排行榜</h1></div>
   <div class="pills">${[['popular','近期熱門'],['registrations','報名人數']].map(([id,t])=>btn('ranking-sort',t,`data-id="${id}" aria-pressed="${id===rankingSort}"`,'pill-button '+(id===rankingSort?'on':''))).join('')}</div>
-  <p class="muted">${rankingSort==='popular'?`只列即將開始的公開活動，依過去 ${Number(rankingPolicy.window_hours)} 小時內符合資格的不重複瀏覽者數排序。`:'依站內有效報名人數排序。'}</p>`:hero+searchForm();
+  <p class="muted">${rankingSort==='popular'?`只列即將開始的公開活動，依過去 ${Number(rankingPolicy.window_hours)} 小時內符合資格的不重複瀏覽者數排序。`:'依站內有效報名人數排序。'}</p>`:hero+officialDirectory(data.official_directory)+searchForm();
   main.innerHTML=head+`<p class="result-count">共 ${Number(data.total).toLocaleString()} 場活動</p>`+
     cards(data.events,'沒有符合條件的活動，請調整搜尋條件。',ranking?(data.page-1)*data.page_size:null)+pageLinks(data);
 }
@@ -344,6 +379,15 @@ function editorInputs() {
 }
 function table(headers,rows){return rows.length?`<div class="table-scroll"><table><thead><tr>${headers.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:empty('目前沒有資料。');}
 const adminTabs={analytics:'數據分析',events:'活動公告',categories:'活動分類',organizations:'主辦單位',members:'成員授權',accounts:'帳號管理',requests:'組織代表申請'};
+function accountActions(user){
+  if(user.user_id===state.user.user_id)return '目前登入帳號';
+  const id='data-id="'+numericId(user.user_id)+'"';
+  const labels={Active:'恢復啟用',Suspended:'停權',Deactivated:'停用'};
+  const buttons=Object.entries(labels).filter(([status])=>status!==user.account_status)
+    .map(([status,label])=>btn('account-status',label,id+' data-status="'+status+'"'));
+  buttons.push(btn('delete-account','刪除帳號',id+' data-email="'+escapeHTML(user.email)+'"','danger'));
+  return buttons.join(' ');
+}
 function adminContent(d) {
   const a=d.analytics;
   if(state.adminTab==='requests')return `<section class="panel"><h2>組織代表申請</h2><p><a href="#organizations">審核組織成立與關閉申請</a></p><p>核准只授予該組織管理權，不授予平台管理員權限。請先確認申請人的代表資格。</p>${table(['組織','申請人','申請說明','狀態','審核'],(d.organization_requests||[]).map(r=>[escapeHTML(r.organization_name),escapeHTML(r.user_name)+'<br>'+escapeHTML(r.email),escapeHTML(r.reason),text(r.status),r.status==='Pending'?btn('request-review','審核',`data-id="${numericId(r.request_id)}"`):escapeHTML(r.review_note||'—')]))}</section>`;
@@ -460,9 +504,11 @@ async function clicked(b) {
     case 'login':openAuth();break;
     case 'auth-login':openAuth('login',authSuccess);break;
     case 'auth-signup':openAuth('signup',authSuccess);break;
-    case 'demo-login':{
-      const f=$('#auth-form');
-      f.elements.email.value=b.dataset.demo+'@ntu.example';f.elements.password.value='Demo2026!';f.requestSubmit();break;
+    case 'resend-code':{
+      const form=b.form;
+      const result=await api('/signup/resend','POST',{challenge_id:form.dataset.challenge});
+      if(form.isConnected && dialog.open){openVerification(result);notice('已寄出新的驗證碼');}
+      break;
     }
     case 'account':account();break;
     case 'change-password':popup(`<h2 id="modal-title">修改密碼</h2><form class="stack" id="password-form">
@@ -491,6 +537,11 @@ async function clicked(b) {
       if(!confirm('確定變更此帳號狀態？停權或停用後將無法繼續操作，歷史紀錄會保留。'))return;
       await api('/admin/accounts/status','POST',{user_id:numericId(id),account_status:b.dataset.status});
       $('#accounts-search').requestSubmit();notice('帳號狀態已更新');break;
+    }
+    case 'delete-account':{
+      if(!confirm(`確定刪除 ${b.dataset.email} 的帳號？姓名、登入資料與收藏會移除，歷史報名會保留。刪除後無法復原，同一信箱可以重新驗證註冊。`))return;
+      await api('/admin/accounts/'+numericId(id),'DELETE',{});
+      $('#accounts-search').requestSubmit();notice('帳號已刪除，可使用同一信箱重新註冊');break;
     }
     case 'admin-tab':state.adminTab=id;adminView(state.admin);break;
     case 'favorite':case 'register':{
@@ -541,7 +592,14 @@ async function submitted(form){
     case 'search-form':
       Object.assign(state.filters,{q:payload.q.trim(),location_type:payload.location_type,date:payload.date,page:1}); await refresh();return;
     case 'auth-form':{
-      const {user}=await api('/'+form.dataset.mode,'POST',payload);
+      const mode=form.dataset.mode;
+      if(mode==='signup/verify')payload.challenge_id=form.dataset.challenge;
+      const result=await api('/'+mode,'POST',payload);
+      if(mode==='signup'){
+        if(form.isConnected && dialog.open)openVerification(result);
+        return;
+      }
+      const user=result.user;
       state.user=user;dialog.close();notice('已登入 '+user.user_name);const cb=authSuccess;authSuccess=null;await refresh();
       if(cb)try{await cb();}catch(e){notice(e.message);}
       return;
@@ -552,7 +610,7 @@ async function submitted(form){
     case 'accounts-search':{
       const {accounts}=await api('/admin/accounts?'+new URLSearchParams({q:payload.q.trim()}));
       $('#accounts-result').innerHTML=table(['姓名','信箱','狀態','操作'],accounts.map(u=>[escapeHTML(u.user_name),escapeHTML(u.email),text(u.account_status),
-        u.user_id===state.user.user_id?'目前登入帳號':['Active','Suspended','Deactivated'].filter(s=>s!==u.account_status).map(s=>btn('account-status',s==='Active'?'恢復啟用':s==='Suspended'?'停權':'停用',`data-id="${numericId(u.user_id)}" data-status="${s}"`)).join(' ')]));return;
+        accountActions(u)]));return;
     }
     case 'activity-form':{
       const result=$('#activity-result');result.innerHTML='';

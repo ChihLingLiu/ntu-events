@@ -550,6 +550,30 @@ Final response to user: phase status, changes, actual tests, remaining issues an
 
 ## 16. Current Progress (Agent-maintained)
 
+### Post-P9 feature — NTU official event directory (2026-12-09)
+
+- Feature complete on `feature/ntu-event-sync`, based on `develop` at `e4c150e`. The server synchronizes the public NTU activity directory at startup and every six hours while running.
+- The homepage reads an atomic SQLite snapshot via `/api/official-events`. External registration stays on the source site. The rebuildable cache is separate from the course schema and backups.
+- Verification on macOS: 115 tests passed. The new tests cover duplicate fetches, changed and removed entries, rollback, and the six-hour retry interval using a simulated clock wait. Live server and browser verification showed 23 official activities and their source links. Continuous operation over six real hours was not observed.
+
+- Follow-up on the same branch from `0bc54e9`: the date-sorted campus card grid includes the official snapshot with source badges, name/date search, stable pagination, and official links. A matching published platform entry retains its detail link and favorite control. The existing directory and platform-only rankings remain available.
+- Verified 116 tests, JavaScript syntax, and the live homepage. Across all pages, the 23 source URLs appeared once each in 157 cards, including one matching platform entry.
+
+- Bulletin source completed on `feature/ntu-event-sync` from `2718f69`. The six-hour worker reads the campus bulletin's recent activities RSS and uses its BeginDate/EndDate fields. Each source refreshes its own rows transactionally. Cards group exact titles and date ranges and retain the source links.
+- Live verification: 81 bulletin records and 23 registration records produced 100 official cards. All 104 source links were present across the paged catalog. Browser verification showed the bulletin attribution and original link. All 117 tests passed.
+
+- Login dialog update on `feature/ntu-event-sync` from `5a44e3e`: removed demo credentials, role shortcuts and explanatory footer. Verified JavaScript syntax and switched from login to signup and back in the local browser.
+
+### Email verification for new accounts (2026-12-10)
+
+- Completed on `feature/ntu-event-sync` from `4bc578d`. New registrations require a six-digit code before the account and its User role are created in one transaction. Pending challenges live in the server process, expire, and are invalidated on restart. No schema migration is required.
+- Gmail SMTP credentials are configured at startup. A successful resend replaces the prior code. Failed delivery issues no new challenge or session. Full regression suite: 120 passed. HTTP signup, email composition, verification and login passed with simulated SMTP. Real Gmail delivery awaits sender configuration.
+
+### Admin account deletion for signup demos (2026-12-10)
+
+- Account management now offers confirmed, irreversible removal of a login. The existing account row retains its ID for historical foreign keys, with a non-login placeholder in place of its email. Search omits deleted accounts and status changes cannot restore them. Favorites are removed in the same transaction.
+- Re-registration creates a new user ID after a fresh six-digit code. Verification consumes outstanding and in-flight challenges for that email and retains the global delivery limit. Regression coverage includes stale sessions and codes, immediate re-registration, permissions and last-manager protection.
+
 Current phase: P9 — technical integration verified; course submission PARTIAL
 
 Branch: `feature/p9-integration-delivery` from `develop` at `715754d`.

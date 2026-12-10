@@ -12,8 +12,10 @@ from urllib.parse import urlsplit
 import analytics
 from settings import RANKING_DAYS
 import db
+import ntu_event_sync
+import signup
 from memberships import set_membership
-from event_queries import can_manage, reports, select_events
+from event_queries import campus_event_page, can_manage, reports, select_events
 
 ZONE = db.TAIPEI
 SESSION_LIFETIME = 12 * 3600
@@ -149,29 +151,30 @@ def auth(conn, path, body, token):
         with _session_lock:
             _sessions.pop(token, None)
         return 200, {"ok": True}, {"Set-Cookie": "ntu_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"}
+    if path in ("/api/signup/verify", "/api/signup/resend"):
+        key = text_field(body, "challenge_id", 100)
+        if path.endswith("/resend"):
+            return 200, signup.issue(conn, challenge_id=key), {}
+        code = text_field(body, "code", 6)
+        if not re.fullmatch("[0-9]{6}", code):
+            raise ApiError(400, "請輸入六位數字驗證碼。")
+        uid = signup.confirm(conn, key, code, stamp(now()))
+        return session_response(conn, uid, token)
     email = email_field(body)
     password = text_field(body, "password", 512, trim=False)
-    if path == "/api/login":
-        u = conn.execute("""
-            SELECT user_id,password_hash FROM user_account
-            WHERE email=? COLLATE NOCASE AND account_status='Active'""", (email,)).fetchone()
-        if not u or not db.verify_password(password, u["password_hash"]):
-            raise ApiError(401, "電子郵件或密碼不正確")
-        uid = u["user_id"]
-    else:
+    if path == "/api/signup":
         user_name = text_field(body, "user_name", 50)
         if len(password) < 8:
             raise ApiError(400, "密碼至少需要 8 個字元")
-        password_hash = db.hash_password(password)
-        conn.execute("BEGIN IMMEDIATE")
-        if conn.execute("SELECT 1 FROM user_account WHERE email=? COLLATE NOCASE", (email,)).fetchone():
-            raise ApiError(409, "這個電子郵件已註冊")
-        uid = conn.execute("""
-            INSERT INTO user_account(user_name,email,password_hash,created_at,account_status)
-            VALUES(?,?,?,?,'Active')""", (user_name,email,password_hash,stamp(now()))).lastrowid
-        conn.execute("INSERT INTO user_role SELECT ?,role_id FROM role WHERE role_name='User'", (uid,))
-        conn.commit()
-    return session_response(conn, uid, token)
+        if not email.isascii() or not re.fullmatch(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+", email):
+            raise ApiError(400, "請輸入一個有效的電子郵件地址。")
+        return 202, signup.issue(conn, email, user_name, password), {}
+    u = conn.execute("""
+        SELECT user_id,password_hash FROM user_account
+        WHERE email=? COLLATE NOCASE AND account_status='Active'""", (email,)).fetchone()
+    if not u or not db.verify_password(password, u["password_hash"]):
+        raise ApiError(401, "電子郵件或密碼不正確")
+    return session_response(conn, u["user_id"], token)
 
 
 def require_user(user):
@@ -325,16 +328,26 @@ class Events:
         size = min(number(query.get("page_size", 12), "每頁筆數"), 100)
         p.update(size=size, offset=min((page-1)*size,2**63-1))
         where = " AND ".join(filters)
-        total = self.conn.execute(
-            f"SELECT COUNT(*) FROM event e LEFT JOIN venue v ON e.venue_id=v.venue_id WHERE {where}", p
-        ).fetchone()[0]
-        events = select_events(self.conn, self.user, p, where, order, "LIMIT :size OFFSET :offset")
+        directory = None
+        if query.get("include_official") == "1":
+            try:
+                directory = ntu_event_sync.directory()
+            except (OSError, sqlite3.Error):
+                pass  # The platform catalog is still available without the feed.
+        if directory and directory["events"] and sort == "upcoming":
+            events, total = campus_event_page(self.conn, self.user, p, where, directory["events"])
+        else:
+            total = self.conn.execute(
+                f"SELECT COUNT(*) FROM event e LEFT JOIN venue v ON e.venue_id=v.venue_id WHERE {where}", p
+            ).fetchone()[0]
+            events = select_events(self.conn, self.user, p, where, order, "LIMIT :size OFFSET :offset")
         if phrase and page == 1 and self.visitor:
             try:
                 analytics.record_search(phrase, self.visitor)
             except (OSError, RuntimeError, ValueError):
                 self.analytics_available = False
         return dict(events=events,total=total,page=page,page_size=size,
+                    **({"official_directory": directory} if query.get("include_official") == "1" else {}),
                     analytics_available=self.analytics_available,
                     ranking_policy=dict(days=RANKING_DAYS, window_hours=RANKING_DAYS * 24, includes_ended=False))
 
@@ -933,6 +946,8 @@ def route(events, method, path, query, body):
         return {"user": user}
     if method == "GET" and path == "/api/meta":
         return metadata(conn)
+    if method == "GET" and path == "/api/official-events":
+        return ntu_event_sync.directory()
     if path == "/api/events":
         if method == "GET":
             return events.browse(query)
@@ -975,8 +990,22 @@ def route(events, method, path, query, body):
         if method == "GET" and path == "/api/admin/accounts":
             phrase = text_field(query, "q", 150, required=False) or ""
             return {"accounts": rows(conn, """SELECT user_id,user_name,email,account_status,created_at
-                FROM user_account WHERE instr(lower(email),lower(?))>0 OR instr(lower(user_name),lower(?))>0
+                FROM user_account WHERE email <> 'deleted:' || user_id
+                AND (instr(lower(email),lower(?))>0 OR instr(lower(user_name),lower(?))>0)
                 ORDER BY user_id LIMIT 100""", (phrase, phrase)), "limit": 100}
+        account = re.fullmatch(r"/api/admin/accounts/([0-9]{1,18})", path)
+        if method == "DELETE" and account:
+            uid = int(account[1])
+            if uid == user["user_id"]:
+                raise ApiError(409, "無法刪除目前登入的管理員帳號")
+            protect_last_manager(conn, uid)
+            # Keep the historical foreign key. The placeholder cannot be a signup email.
+            if not conn.execute("""UPDATE user_account SET account_status='Deactivated',
+                    user_name='已刪除帳號', email='deleted:' || user_id, password_hash='!'
+                    WHERE user_id=? AND email <> 'deleted:' || user_id""", (uid,)).rowcount:
+                raise ApiError(404, "找不到帳號")
+            conn.execute("DELETE FROM favorite WHERE user_id=?", (uid,))
+            return {"ok": True}
         if method == "POST" and path == "/api/admin/accounts/status":
             uid = number(body.get("user_id"), "使用者")
             status = enum(body, "account_status", ("Active", "Suspended", "Deactivated"))
@@ -984,7 +1013,8 @@ def route(events, method, path, query, body):
                 raise ApiError(409, "不可停用目前管理員帳號")
             if status == "Deactivated":
                 protect_last_manager(conn, uid)
-            if not conn.execute("UPDATE user_account SET account_status=? WHERE user_id=?", (status, uid)).rowcount:
+            if not conn.execute("""UPDATE user_account SET account_status=?
+                    WHERE user_id=? AND email <> 'deleted:' || user_id""", (status, uid)).rowcount:
                 raise ApiError(404, "找不到帳號")
             return {"ok": True}
         if method == "GET" and path == "/api/admin/activity":
@@ -1016,7 +1046,7 @@ def dispatch(method, path, query, body, token, visitor=None):
         raise ApiError(400, "請提供 JSON 物件")
     try:
         with closing(db.connect()) as conn, conn:
-            if method == "POST" and path in ("/api/login","/api/signup","/api/logout"):
+            if method == "POST" and path in ("/api/login","/api/signup","/api/signup/verify","/api/signup/resend","/api/logout"):
                 return auth(conn,path,body,token)
             # Acquire the write lock before reading either permissions or the
             # remaining capacity; a competing request then sees the committed result.
@@ -1026,6 +1056,8 @@ def dispatch(method, path, query, body, token, visitor=None):
                 return change_password(conn,user,body,token)
             result = route(Events(conn,user,visitor),method,path,query,body)
             return 200,result,{}
+    except signup.SignupError as exc:
+        raise ApiError(exc.status, str(exc)) from exc
     except sqlite3.IntegrityError as exc:
         raise ApiError(409, "資料與現有紀錄或活動限制衝突，請檢查後重試") from exc
     except sqlite3.OperationalError as exc:

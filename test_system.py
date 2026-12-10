@@ -5,6 +5,8 @@ import os
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime, timedelta
@@ -39,6 +41,13 @@ class Client:
             raise AssertionError(f"{method} {path}: {status} {body}")
         return body
 
+    def signup(self, email, name, password):
+        with patch("signup.send_code") as mail:
+            result = self.ok("/api/signup", "POST", dict(email=email, user_name=name, password=password))
+        recipient, code = mail.call_args.args
+        assert recipient == email
+        return self.ok("/api/signup/verify", "POST", dict(challenge_id=result["challenge_id"], code=code))
+
     def login(self, name):
         self.ok("/api/login", "POST", {"email": name + "@ntu.example", "password": "Demo2026!"})
         return self
@@ -52,6 +61,10 @@ class QuietHandler(server.Handler):
 class PlatformTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        for name, empty in (("_challenges", {}), ("_recent_sends", deque())):
+            isolate = patch("signup." + name, empty)
+            isolate.start()
+            cls.addClassCleanup(isolate.stop)
         cls.temp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.temp.cleanup)
         old = os.environ.get("NTU_DATA_DIR")
@@ -90,7 +103,7 @@ class PlatformTests(unittest.TestCase):
     def test_accounts_favorites_and_permissions(self):
         browser = self.client()
         self.assertIn(browser.request("/api/admin")[0], (401, 403))
-        browser.ok("/api/signup", "POST", {"email": "reader@example.org", "user_name": "測試讀者", "password": "Test!2026abc"})
+        browser.signup("reader@example.org", "測試讀者", "Test!2026abc")
         browser.ok("/api/login", "POST", {"email": "reader@example.org", "password": "Test!2026abc"})
         self.assertEqual(browser.request("/api/admin")[0], 403)
         browser.ok("/api/events/1/favorite", "POST", {"active": True})
