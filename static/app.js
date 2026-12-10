@@ -68,8 +68,18 @@ function openAuth(mode='login',callback=null) {
   ${signing?'<label>使用者名稱<input name="user_name" maxlength="50" required autocomplete="nickname"></label>':''}
   <label>電子郵件<input type="email" name="email" required maxlength="255" autocomplete="email"></label>
   <label>密碼<input type="password" name="password" required ${signing?'minlength="8" autocomplete="new-password"':'autocomplete="current-password"'}></label>
-  <button class="btn primary" type="submit">${signing?'註冊並登入':'登入'}</button></form>
+  <button class="btn primary" type="submit">${signing?'寄送驗證碼':'登入'}</button></form>
   <div class="form-actions">${btn(signing?'auth-login':'auth-signup',signing?'已有帳號？登入':'建立新帳號','','quiet-btn')}</div>`);
+}
+function openVerification({email, challenge_id}) {
+  popup(`<h2 id="modal-title">驗證電子郵件</h2>
+    <p>六位數驗證碼已寄到 ${escapeHTML(email)}，請在 10 分鐘內輸入。若未收到，可於 1 分鐘後重新寄送。</p>
+    <form id="auth-form" class="stack" data-mode="signup/verify" data-challenge="${escapeHTML(challenge_id)}">
+      <label>六位數驗證碼<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"></label>
+      <button class="btn primary" type="submit">驗證並登入</button>
+      <div class="form-actions">${btn('resend-code','重新寄送驗證碼')}${btn('auth-signup','重新填寫註冊資料','','quiet-btn')}</div>
+    </form>`);
+  $('#auth-form input[name=code]').focus();
 }
 function account() {
   const u=state.user;
@@ -485,6 +495,12 @@ async function clicked(b) {
     case 'login':openAuth();break;
     case 'auth-login':openAuth('login',authSuccess);break;
     case 'auth-signup':openAuth('signup',authSuccess);break;
+    case 'resend-code':{
+      const form=b.form;
+      const result=await api('/signup/resend','POST',{challenge_id:form.dataset.challenge});
+      if(form.isConnected && dialog.open){openVerification(result);notice('已寄出新的驗證碼');}
+      break;
+    }
     case 'account':account();break;
     case 'change-password':popup(`<h2 id="modal-title">修改密碼</h2><form class="stack" id="password-form">
       <label>目前密碼<input type="password" name="current_password" required autocomplete="current-password"></label>
@@ -562,7 +578,14 @@ async function submitted(form){
     case 'search-form':
       Object.assign(state.filters,{q:payload.q.trim(),location_type:payload.location_type,date:payload.date,page:1}); await refresh();return;
     case 'auth-form':{
-      const {user}=await api('/'+form.dataset.mode,'POST',payload);
+      const mode=form.dataset.mode;
+      if(mode==='signup/verify')payload.challenge_id=form.dataset.challenge;
+      const result=await api('/'+mode,'POST',payload);
+      if(mode==='signup'){
+        if(form.isConnected && dialog.open)openVerification(result);
+        return;
+      }
+      const user=result.user;
       state.user=user;dialog.close();notice('已登入 '+user.user_name);const cb=authSuccess;authSuccess=null;await refresh();
       if(cb)try{await cb();}catch(e){notice(e.message);}
       return;

@@ -1,5 +1,7 @@
 """Run the NTU Events HTTP server and both local databases."""
 import argparse
+import getpass
+import os
 import json
 import mimetypes
 import re
@@ -146,7 +148,13 @@ def main():
     parser.add_argument("--port", default=8765, type=int)
     parser.add_argument("--init-demo-behavior", action="store_true",
                         help="明確建立缺少的示範行為資料；不會還原遺失歷史，也不覆寫非空資料庫")
+    parser.add_argument("--gmail", action="store_true", help="啟動時輸入寄件 Gmail 與應用程式密碼")
     args = parser.parse_args()
+    if args.gmail:
+        os.environ["NTU_GMAIL_ADDRESS"] = input("寄件 Gmail：").strip()
+        os.environ["NTU_GMAIL_APP_PASSWORD"] = getpass.getpass("Gmail 應用程式密碼（輸入時隱藏）：").strip()
+        if not all(os.environ[k] for k in ("NTU_GMAIL_ADDRESS", "NTU_GMAIL_APP_PASSWORD")):
+            parser.error("請提供寄件 Gmail 與應用程式密碼")
     initialize(init_demo_behavior=args.init_demo_behavior)
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
         stop_sync = threading.Event()
