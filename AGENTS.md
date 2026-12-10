@@ -562,6 +562,8 @@ Final response to user: phase status, changes, actual tests, remaining issues an
 - Bulletin source completed on `feature/ntu-event-sync` from `2718f69`. The six-hour worker reads the campus bulletin's recent activities RSS and uses its BeginDate/EndDate fields. Each source refreshes its own rows transactionally. Cards group exact titles and date ranges and retain the source links.
 - Live verification: 81 bulletin records and 23 registration records produced 100 official cards. All 104 source links were present across the paged catalog. Browser verification showed the bulletin attribution and original link. All 117 tests passed.
 
+- Login dialog update on `feature/ntu-event-sync` from `5a44e3e`: removed demo credentials, role shortcuts and explanatory footer. Verified JavaScript syntax and switched from login to signup and back in the local browser.
+
 Current phase: P9 — technical integration verified; course submission PARTIAL
 
 Branch: `feature/p9-integration-delivery` from `develop` at `715754d`.

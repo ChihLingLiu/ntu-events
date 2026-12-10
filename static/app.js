@@ -69,8 +69,7 @@ function openAuth(mode='login',callback=null) {
   <label>電子郵件<input type="email" name="email" required maxlength="255" autocomplete="email"></label>
   <label>密碼<input type="password" name="password" required ${signing?'minlength="8" autocomplete="new-password"':'autocomplete="current-password"'}></label>
   <button class="btn primary" type="submit">${signing?'註冊並登入':'登入'}</button></form>
-  <div class="form-actions">${btn(signing?'auth-login':'auth-signup',signing?'已有帳號？登入':'建立新帳號','','quiet-btn')}</div>
-  ${signing?'':`<hr class="divider"><p class="muted">使用展示帳號（初始密碼：Demo2026!；改密碼後請手動輸入）</p><div class="demo-list">${[['student','學生一'],['student2','學生二'],['manager','組織管理者'],['admin','平台管理員']].map(([code,label])=>btn('demo-login',label,`data-demo="${code}"`)).join('')}</div><p class="muted">每個帳號都能以個人名義辦活動、報名其他人的活動；組織管理者另可代表已授權的社團或團隊發起活動。</p>`}`);
+  <div class="form-actions">${btn(signing?'auth-login':'auth-signup',signing?'已有帳號？登入':'建立新帳號','','quiet-btn')}</div>`);
 }
 function account() {
   const u=state.user;
@@ -486,10 +485,6 @@ async function clicked(b) {
     case 'login':openAuth();break;
     case 'auth-login':openAuth('login',authSuccess);break;
     case 'auth-signup':openAuth('signup',authSuccess);break;
-    case 'demo-login':{
-      const f=$('#auth-form');
-      f.elements.email.value=b.dataset.demo+'@ntu.example';f.elements.password.value='Demo2026!';f.requestSubmit();break;
-    }
     case 'account':account();break;
     case 'change-password':popup(`<h2 id="modal-title">修改密碼</h2><form class="stack" id="password-form">
       <label>目前密碼<input type="password" name="current_password" required autocomplete="current-password"></label>
