@@ -33,6 +33,7 @@ RESEND_DELAY = 60
 _lock = threading.Lock()
 _challenges = {}
 _recent_sends = deque()
+_in_flight = {}
 
 
 def send_code(email, code):
@@ -72,16 +73,21 @@ def issue(conn, email=None, name=None, password=None, challenge_id=None):
         if len(_recent_sends) >= 30 or any(e == email for _, e in _recent_sends):
             raise SignupError(429, "寄送太頻繁，請稍候一分鐘再試。")
         _recent_sends.append((now, email))
+        delivery = object()
+        _in_flight[delivery] = email
 
-    password_hash = old.password_hash if old else db.hash_password(password)
-    code = f"{secrets.randbelow(1_000_000):06d}"
-    send_code(email, code)
-    with _lock:
-        # A successful verification while a resend was in flight consumes the challenge.
-        if old is not None and _challenges.get(challenge_id) is not old:
-            raise SignupError(409, "註冊狀態已更新，請重新登入。")
-        _challenges[challenge_id] = Challenge(email, name, password_hash, code,
-                                               time.monotonic() + CODE_LIFETIME)
+    try:
+        password_hash = old.password_hash if old else db.hash_password(password)
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        send_code(email, code)
+        with _lock:
+            if delivery not in _in_flight or (old is not None and _challenges.get(challenge_id) is not old):
+                raise SignupError(409, "註冊狀態已更新，請重新登入。")
+            _challenges[challenge_id] = Challenge(email, name, password_hash, code,
+                                                   time.monotonic() + CODE_LIFETIME)
+    finally:
+        with _lock:
+            _in_flight.pop(delivery, None)
     return {"challenge_id": challenge_id, "email": email}
 
 
@@ -101,5 +107,14 @@ def confirm(conn, challenge_id, code, created_at):
             VALUES(?,?,?,?,'Active')""", (pending.name, pending.email, pending.password_hash, created_at)).lastrowid
         conn.execute("INSERT INTO user_role SELECT ?,role_id FROM role WHERE role_name='User'", (uid,))
         conn.commit()
-        del _challenges[challenge_id]
+        # A later registration with this address must start with a fresh code,
+        # even when another browser requested one before this account was created.
+        for key in [k for k, c in _challenges.items() if c.email == pending.email]:
+            del _challenges[key]
+        for delivery in [d for d, email in _in_flight.items() if email == pending.email]:
+            del _in_flight[delivery]
+        # Keep each send in the global quota while releasing the address cooldown.
+        for i, (when, email) in enumerate(_recent_sends):
+            if email == pending.email:
+                _recent_sends[i] = (when, None)
         return uid

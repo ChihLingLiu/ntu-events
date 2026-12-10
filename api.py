@@ -990,8 +990,22 @@ def route(events, method, path, query, body):
         if method == "GET" and path == "/api/admin/accounts":
             phrase = text_field(query, "q", 150, required=False) or ""
             return {"accounts": rows(conn, """SELECT user_id,user_name,email,account_status,created_at
-                FROM user_account WHERE instr(lower(email),lower(?))>0 OR instr(lower(user_name),lower(?))>0
+                FROM user_account WHERE email <> 'deleted:' || user_id
+                AND (instr(lower(email),lower(?))>0 OR instr(lower(user_name),lower(?))>0)
                 ORDER BY user_id LIMIT 100""", (phrase, phrase)), "limit": 100}
+        account = re.fullmatch(r"/api/admin/accounts/([0-9]{1,18})", path)
+        if method == "DELETE" and account:
+            uid = int(account[1])
+            if uid == user["user_id"]:
+                raise ApiError(409, "無法刪除目前登入的管理員帳號")
+            protect_last_manager(conn, uid)
+            # Keep the historical foreign key. The placeholder cannot be a signup email.
+            if not conn.execute("""UPDATE user_account SET account_status='Deactivated',
+                    user_name='已刪除帳號', email='deleted:' || user_id, password_hash='!'
+                    WHERE user_id=? AND email <> 'deleted:' || user_id""", (uid,)).rowcount:
+                raise ApiError(404, "找不到帳號")
+            conn.execute("DELETE FROM favorite WHERE user_id=?", (uid,))
+            return {"ok": True}
         if method == "POST" and path == "/api/admin/accounts/status":
             uid = number(body.get("user_id"), "使用者")
             status = enum(body, "account_status", ("Active", "Suspended", "Deactivated"))
@@ -999,7 +1013,8 @@ def route(events, method, path, query, body):
                 raise ApiError(409, "不可停用目前管理員帳號")
             if status == "Deactivated":
                 protect_last_manager(conn, uid)
-            if not conn.execute("UPDATE user_account SET account_status=? WHERE user_id=?", (status, uid)).rowcount:
+            if not conn.execute("""UPDATE user_account SET account_status=?
+                    WHERE user_id=? AND email <> 'deleted:' || user_id""", (status, uid)).rowcount:
                 raise ApiError(404, "找不到帳號")
             return {"ok": True}
         if method == "GET" and path == "/api/admin/activity":

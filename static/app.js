@@ -379,6 +379,15 @@ function editorInputs() {
 }
 function table(headers,rows){return rows.length?`<div class="table-scroll"><table><thead><tr>${headers.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:empty('目前沒有資料。');}
 const adminTabs={analytics:'數據分析',events:'活動公告',categories:'活動分類',organizations:'主辦單位',members:'成員授權',accounts:'帳號管理',requests:'組織代表申請'};
+function accountActions(user){
+  if(user.user_id===state.user.user_id)return '目前登入帳號';
+  const id='data-id="'+numericId(user.user_id)+'"';
+  const labels={Active:'恢復啟用',Suspended:'停權',Deactivated:'停用'};
+  const buttons=Object.entries(labels).filter(([status])=>status!==user.account_status)
+    .map(([status,label])=>btn('account-status',label,id+' data-status="'+status+'"'));
+  buttons.push(btn('delete-account','刪除帳號',id+' data-email="'+escapeHTML(user.email)+'"','danger'));
+  return buttons.join(' ');
+}
 function adminContent(d) {
   const a=d.analytics;
   if(state.adminTab==='requests')return `<section class="panel"><h2>組織代表申請</h2><p><a href="#organizations">審核組織成立與關閉申請</a></p><p>核准只授予該組織管理權，不授予平台管理員權限。請先確認申請人的代表資格。</p>${table(['組織','申請人','申請說明','狀態','審核'],(d.organization_requests||[]).map(r=>[escapeHTML(r.organization_name),escapeHTML(r.user_name)+'<br>'+escapeHTML(r.email),escapeHTML(r.reason),text(r.status),r.status==='Pending'?btn('request-review','審核',`data-id="${numericId(r.request_id)}"`):escapeHTML(r.review_note||'—')]))}</section>`;
@@ -529,6 +538,11 @@ async function clicked(b) {
       await api('/admin/accounts/status','POST',{user_id:numericId(id),account_status:b.dataset.status});
       $('#accounts-search').requestSubmit();notice('帳號狀態已更新');break;
     }
+    case 'delete-account':{
+      if(!confirm(`確定刪除 ${b.dataset.email} 的帳號？姓名、登入資料與收藏會移除，歷史報名會保留。刪除後無法復原，同一信箱可以重新驗證註冊。`))return;
+      await api('/admin/accounts/'+numericId(id),'DELETE',{});
+      $('#accounts-search').requestSubmit();notice('帳號已刪除，可使用同一信箱重新註冊');break;
+    }
     case 'admin-tab':state.adminTab=id;adminView(state.admin);break;
     case 'favorite':case 'register':{
       const favorite=action==='favorite', active=b.dataset.active==='1';
@@ -596,7 +610,7 @@ async function submitted(form){
     case 'accounts-search':{
       const {accounts}=await api('/admin/accounts?'+new URLSearchParams({q:payload.q.trim()}));
       $('#accounts-result').innerHTML=table(['姓名','信箱','狀態','操作'],accounts.map(u=>[escapeHTML(u.user_name),escapeHTML(u.email),text(u.account_status),
-        u.user_id===state.user.user_id?'目前登入帳號':['Active','Suspended','Deactivated'].filter(s=>s!==u.account_status).map(s=>btn('account-status',s==='Active'?'恢復啟用':s==='Suspended'?'停權':'停用',`data-id="${numericId(u.user_id)}" data-status="${s}"`)).join(' ')]));return;
+        accountActions(u)]));return;
     }
     case 'activity-form':{
       const result=$('#activity-result');result.innerHTML='';

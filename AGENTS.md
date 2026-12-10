@@ -569,6 +569,11 @@ Final response to user: phase status, changes, actual tests, remaining issues an
 - Completed on `feature/ntu-event-sync` from `4bc578d`. New registrations require a six-digit code before the account and its User role are created in one transaction. Pending challenges live in the server process, expire, and are invalidated on restart. No schema migration is required.
 - Gmail SMTP credentials are configured at startup. A successful resend replaces the prior code. Failed delivery issues no new challenge or session. Full regression suite: 120 passed. HTTP signup, email composition, verification and login passed with simulated SMTP. Real Gmail delivery awaits sender configuration.
 
+### Admin account deletion for signup demos (2026-12-10)
+
+- Account management now offers confirmed, irreversible removal of a login. The existing account row retains its ID for historical foreign keys, with a non-login placeholder in place of its email. Search omits deleted accounts and status changes cannot restore them. Favorites are removed in the same transaction.
+- Re-registration creates a new user ID after a fresh six-digit code. Verification consumes outstanding and in-flight challenges for that email and retains the global delivery limit. Regression coverage includes stale sessions and codes, immediate re-registration, permissions and last-manager protection.
+
 Current phase: P9 — technical integration verified; course submission PARTIAL
 
 Branch: `feature/p9-integration-delivery` from `develop` at `715754d`.
