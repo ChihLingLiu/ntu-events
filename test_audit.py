@@ -170,7 +170,8 @@ class StorageTests(unittest.TestCase):
                     self.assertEqual(before,{n:[tuple(r) for r in con.execute(f'SELECT {columns[n]} FROM {n} ORDER BY rowid')] for n in names})
                     self.assertFalse(con.execute('PRAGMA foreign_key_check').fetchall())
                     fks=[(n,r) for n in names for r in con.execute(f'PRAGMA foreign_key_list({n})')]
-                    self.assertEqual(len(fks),13)
+                    self.assertEqual(len(fks), 35)
+                    self.assertEqual(len({(table, fk["id"]) for table, fk in fks}), 34)
                     for table,fk in fks:
                         self.assertEqual(fk['on_update'],'RESTRICT')
                         self.assertIn(fk['on_delete'],('CASCADE','RESTRICT'))
