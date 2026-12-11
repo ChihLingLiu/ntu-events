@@ -131,6 +131,7 @@ def initialize(init_demo_behavior=False):
             for oid,old_name,new_name in [(1,"校園策展小組","台大管院學生會"),(2,"日常觀察社","台大桌球隊"),(3,"永續生活讀書會","吉他社")]:
                 conn.execute("UPDATE organization SET organization_name=?,description=? WHERE organization_id=? AND organization_name=?",
                              (new_name,"課程示範組織，非官方授權帳號。",oid,old_name))
+        db.ensure_other_category(conn)
         ids = [r[0] for r in conn.execute("SELECT event_id FROM event WHERE status='Published' ORDER BY event_id LIMIT 100")]
         users = [r[0] for r in conn.execute("SELECT user_id FROM user_account WHERE account_status='Active' ORDER BY user_id")]
     finally:

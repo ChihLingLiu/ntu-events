@@ -1,0 +1,64 @@
+macOS-27.0.1-arm64-arm-64bit | Python 3.12.7 | SQLite 3.45.3
+暖機 1 輪，計時 9 輪；臺北時間 2026-12-06T00:00:00
+event: 75,000 筆
+event_category: 126,801 筆
+registration: 2,476,501 筆
+
+E1 報名歷史 | 100 次查詢／每輪
+  代表參數 (13702,)
+  索引 DDL CREATE INDEX p8_history ON registration(user_id,registered_at DESC,registration_id DESC)
+  原版中位數 18.503 ms（範圍 18.389–19.795 ms）
+  原版執行計畫
+    SEARCH r USING INDEX sqlite_autoindex_registration_1 (user_id=?)
+    SEARCH e USING INTEGER PRIMARY KEY (rowid=?)
+    USE TEMP B-TREE FOR ORDER BY
+  加索引中位數 5.132 ms（範圍 5.075–5.687 ms）
+  加索引執行計畫
+    SEARCH r USING INDEX p8_history (user_id=?)
+    SEARCH e USING INTEGER PRIMARY KEY (rowid=?)
+  中位數比（加索引／原版）0.277
+  已用資料庫頁面差 +88,875,008 bytes；結果一致（3000 列）
+
+E2 分類活動搜尋 | 7 次查詢／每輪
+  代表參數 (1, '2025-12-06T00:00:00', '2027-01-06T00:00:00')
+  索引 DDL CREATE INDEX p8_public_event_time ON event(start_time,event_id) WHERE status='Published'
+  原版中位數 3.300 ms（範圍 3.283–3.344 ms）
+  原版執行計畫
+    SEARCH e USING INDEX ix_event_browse (status=? AND start_time>? AND start_time<?)
+    SEARCH ec USING COVERING INDEX ix_category_events (category_id=? AND event_id=?)
+  加索引中位數 3.290 ms（範圍 3.279–3.311 ms）
+  加索引執行計畫
+    SEARCH e USING INDEX ix_event_browse (status=? AND start_time>? AND start_time<?)
+    SEARCH ec USING COVERING INDEX ix_category_events (category_id=? AND event_id=?)
+  中位數比（加索引／原版）0.997
+  已用資料庫頁面差 +2,183,168 bytes；結果一致（180 列）
+
+E3 分類名額使用率（P7 A2） | 1 次查詢／每輪
+  代表參數 {'start': '2025-12-06T00:00:00', 'now': '2026-12-06T00:00:00'}
+  索引 DDL CREATE INDEX p8_confirmed_event ON registration(event_id) WHERE status='Confirmed'
+  原版中位數 247.739 ms（範圍 246.278–253.459 ms）
+  原版執行計畫
+    MATERIALIZE capacity
+    MATERIALIZE counts
+    SCAN registration USING COVERING INDEX ix_reg_event_status
+    SEARCH e USING INDEX ix_event_browse (status=?)
+    BLOOM FILTER ON r (event_id=?)
+    SEARCH r USING AUTOMATIC COVERING INDEX (event_id=?) LEFT-JOIN
+    SCAN c
+    SEARCH ec USING COVERING INDEX ix_category_events (category_id=?) LEFT-JOIN
+    BLOOM FILTER ON a (event_id=?)
+    SEARCH a USING AUTOMATIC COVERING INDEX (event_id=?) LEFT-JOIN
+  加索引中位數 196.738 ms（範圍 192.863–205.118 ms）
+  加索引執行計畫
+    MATERIALIZE capacity
+    MATERIALIZE counts
+    SCAN registration USING COVERING INDEX p8_confirmed_event
+    SEARCH e USING INDEX ix_event_browse (status=?)
+    BLOOM FILTER ON r (event_id=?)
+    SEARCH r USING AUTOMATIC COVERING INDEX (event_id=?) LEFT-JOIN
+    SCAN c
+    SEARCH ec USING COVERING INDEX ix_category_events (category_id=?) LEFT-JOIN
+    BLOOM FILTER ON a (event_id=?)
+    SEARCH a USING AUTOMATIC COVERING INDEX (event_id=?) LEFT-JOIN
+  中位數比（加索引／原版）0.794
+  已用資料庫頁面差 +25,284,608 bytes；結果一致（7 列）

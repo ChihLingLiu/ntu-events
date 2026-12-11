@@ -119,7 +119,10 @@ def user_profile(conn, uid):
     user = dict(r)
     user["is_admin"] = bool(user["is_admin"])
     user["organizations"] = rows(conn, """
-        SELECT o.organization_id,o.organization_name,o.status,m.member_role
+        SELECT o.organization_id,o.organization_name,o.status,m.member_role,
+          (SELECT count(*) FROM organization_member other JOIN user_account account USING(user_id)
+           WHERE other.organization_id=o.organization_id AND other.member_role='Manager'
+             AND other.status='Active' AND account.account_status='Active') AS manager_count
         FROM organization_member m JOIN organization o USING(organization_id)
         WHERE m.user_id=? AND m.status='Active' ORDER BY o.organization_id""", (uid,))
     return user
@@ -300,7 +303,8 @@ class Events:
         sort = query.get("sort", "upcoming")
         p["now"] = stamp(now())
         if sort == "registrations":
-            filters.append("e.registration_type='Internal'")
+            # Rankings list events people can still attend; finished events are history.
+            filters.extend(("e.registration_type='Internal'", "e.end_time >= :now"))
             order = "confirmed_count DESC,e.start_time DESC,e.event_id"
         elif sort == "popular":
             self.recent_views(0)
@@ -351,6 +355,45 @@ class Events:
                     analytics_available=self.analytics_available,
                     ranking_policy=dict(days=RANKING_DAYS, window_hours=RANKING_DAYS * 24, includes_ended=False))
 
+    def remove_attendee(self, eid, uid):
+        """The organiser cancels someone's place; the row is kept as Cancelled, never deleted."""
+        e = self.get(eid)
+        if not e["can_manage"]:
+            raise ApiError(403, "只有活動主辦者可以移除報名者")
+        if e["registration_type"] != "Internal":
+            raise ApiError(409, "外部報名活動沒有站內名單")
+        at = stamp(now())
+        if e["end_time"] <= at:
+            raise ApiError(409, "活動已結束，報名紀錄不可再異動")
+        if not self.conn.execute("""UPDATE registration SET status='Cancelled',cancelled_at=?
+                WHERE event_id=? AND user_id=? AND status='Confirmed'""", (at, eid, uid)).rowcount:
+            raise ApiError(404, "找不到這筆有效報名")
+        return {"event": self.get(eid)}
+
+    def spotlight(self):
+        """Pick one event to feature on the home page: nearly full, else most viewed, else soonest."""
+        p = dict(self.params, now=stamp(now()))
+        seats = "(SELECT count(*) FROM registration r WHERE r.event_id=e.event_id AND r.status='Confirmed')"
+        open_now = """e.status='Published' AND e.registration_type='Internal' AND e.start_time > :now
+            AND e.registration_start <= :now AND e.registration_end > :now
+            AND NOT EXISTS (SELECT 1 FROM event_audience a WHERE a.event_id=e.event_id)
+            AND e.created_by <> :uid
+            AND NOT EXISTS (SELECT 1 FROM registration r WHERE r.event_id=e.event_id AND r.user_id=:uid
+                            AND r.status='Confirmed')"""
+        found = select_events(self.conn, self.user, p,
+                              f"{open_now} AND e.capacity > 1 AND {seats} < e.capacity AND {seats}*10 >= e.capacity*7",
+                              f"{seats}*1.0/e.capacity DESC,e.start_time,e.event_id", "LIMIT 1")
+        if found:
+            return {"event": found[0], "reason": "almost_full"}
+        self.recent_views(0)
+        if self.analytics_available:
+            found = select_events(self.conn, self.user, p, f"{open_now} AND recent_views(e.event_id) > 0",
+                                  "recent_views(e.event_id) DESC,e.start_time,e.event_id", "LIMIT 1")
+            if found:
+                return {"event": found[0], "reason": "popular"}
+        found = select_events(self.conn, self.user, p, open_now, "e.start_time,e.event_id", "LIMIT 1")
+        return {"event": found[0] if found else None, "reason": "upcoming"}
+
     def mine(self):
         require_user(self.user)
         def listing(where, order):
@@ -367,7 +410,7 @@ class Events:
 
     def register(self, eid, cancel=False):
         if not cancel and self.user["is_admin"]:
-            raise ApiError(403, "平台營運者不能使用站內報名")
+            raise ApiError(403, "平台管理員負責營運管理，不能使用站內報名")
         e = self.get(eid)
         existing = e["registration_status"]
         t = stamp(now())
@@ -399,6 +442,8 @@ class Events:
         return {"event": self.get(eid)}
 
     def write_event(self, b, eid=None):
+        if not eid and self.user and self.user["is_admin"]:
+            raise ApiError(403, "平台管理員負責審核與維運，不能建立活動")
         old = self.get(eid) if eid else None
         host_alias = text_field(b, "host_alias", 50, required=False)
         if "host_alias" not in b and old:
@@ -423,7 +468,7 @@ class Events:
         if old and data["organization_id"] != old["organization_id"]:
             raise ApiError(409, "已建立的活動須保留原主辦者")
         if data["organization_id"] and not can_manage(self.user, data):
-            raise ApiError(403, "請由已核准主辦單位的 Manager 發布活動")
+            raise ApiError(403, "只有已核准組織的負責人可以用組織名義發起活動")
         if data["organization_id"] and self.conn.execute(
             "SELECT 1 FROM organization WHERE organization_id=? AND status='Closing'", (data["organization_id"],)
         ).fetchone():
@@ -517,6 +562,8 @@ class Events:
         return {"event": self.get(eid)}
 
     def favorite(self, eid, b):
+        if self.user["is_admin"]:
+            raise ApiError(403, "平台管理員不提供收藏功能")
         active = boolean(b, "active")
         e = self.get(eid)
         if active:
@@ -542,13 +589,18 @@ def metadata(conn, all_records=False):
 def admin_overview(events):
     conn = events.conn
     result = metadata(conn, all_records=True)
-    result["events"] = select_events(conn, events.user, events.params, "1", "e.created_at DESC,e.event_id DESC")
-    result["members"] = rows(conn, """
-        SELECT m.*,u.user_name,u.email,o.organization_name FROM organization_member m
-        JOIN user_account u USING(user_id) JOIN organization o USING(organization_id)
-        WHERE m.status='Active' ORDER BY o.organization_id,u.user_name
-    """)
-    result["organization_requests"] = organization_requests(conn)
+    # Large datasets are browsed through the paged /api/admin/* endpoints; the
+    # overview only carries a short recent list and the pending-review counts.
+    result["events"] = select_events(conn, events.user, events.params, "1",
+                                     "e.created_at DESC,e.event_id DESC", "LIMIT 20")
+    result["pending"] = dict(conn.execute("""
+        SELECT 'creation',count(*) FROM organization_application WHERE status='Pending'
+        UNION ALL SELECT 'closure',count(*) FROM organization_closure_request WHERE status='Pending'
+        UNION ALL SELECT 'legacy',count(*) FROM organization_request WHERE status='Pending'""").fetchall())
+    result["totals"] = dict(conn.execute("""
+        SELECT 'accounts',count(*) FROM user_account WHERE email <> 'deleted:' || user_id
+        UNION ALL SELECT 'organizations',count(*) FROM organization
+        UNION ALL SELECT 'events',count(*) FROM event""").fetchall())
     result["analytics_available"] = True
     try:
         counts = analytics.view_counts(RANKING_DAYS)
@@ -649,6 +701,14 @@ def admin_org(conn, b, oid):
         "SELECT 1 FROM organization WHERE organization_id=? AND status IN ('Closing','Closed')", (oid,)
     ).fetchone():
         raise ApiError(409, "請透過組織關閉審核處理此組織")
+    if oid is not None:
+        current = conn.execute("SELECT status FROM organization WHERE organization_id=?", (oid,)).fetchone()
+        allowed = {"Pending": ("Pending", "Approved"), "Approved": ("Approved", "Suspended"),
+                   "Suspended": ("Suspended", "Approved")}
+        if current and status not in allowed.get(current[0], ()):
+            raise ApiError(409, "組織狀態只能由待審核核准，或在核准與停權之間切換")
+    elif status == "Suspended":
+        raise ApiError(400, "新增的組織只能是待審核或已核准")
     if oid is None:
         conn.execute("INSERT INTO organization(organization_name,description,status,created_at) VALUES(?,?,?,?)",
                      (name,desc,status,stamp(now())))
@@ -672,7 +732,7 @@ def submit_organization_request(conn,user,b):
         if not org: raise ApiError(400,"請選擇已核准的組織")
         name=org['organization_name']
         if conn.execute("SELECT 1 FROM organization_member WHERE organization_id=? AND user_id=? AND member_role='Manager' AND status='Active'",(oid,user['user_id'])).fetchone():
-            raise ApiError(409,"你已是此組織管理者")
+            raise ApiError(409,"你已是此組織負責人")
     else:
         oid=None
         name=text_field(b,"organization_name",100)
@@ -727,7 +787,7 @@ def application_list(conn, user):
 def require_applicant(user):
     require_user(user)
     if user["is_admin"]:
-        raise ApiError(403, "平台營運者不能提出組織或成員申請")
+        raise ApiError(403, "平台管理員不能提出組織或成員申請")
 
 
 def check_organization_name(conn, name):
@@ -910,6 +970,127 @@ def decide_closure(conn, user, ident, action, body):
     return {"ok": True}
 
 
+def page_args(query, default_size=20, max_size=100):
+    page = number(query.get("page") or 1, "頁碼")
+    size = min(number(query.get("page_size") or default_size, "每頁筆數"), max_size)
+    return page, size
+
+
+def paged(conn, sql, params, order, query, default_size=20):
+    """Count and slice one filtered admin listing; the filter SQL is fixed text."""
+    page, size = page_args(query, default_size)
+    total = conn.execute(f"SELECT count(*) FROM ({sql})", params).fetchone()[0]
+    items = rows(conn, f"SELECT * FROM ({sql}) ORDER BY {order} LIMIT :limit OFFSET :offset",
+                 dict(params, limit=size, offset=(page - 1) * size))
+    return dict(items=items, total=total, page=page, page_size=size)
+
+
+def search_phrase(query):
+    return text_field(query, "q", 150, required=False) or ""
+
+
+def optional_enum(query, key, allowed):
+    return enum(query, key, allowed) if query.get(key) else ""
+
+
+def admin_organizations(conn, query):
+    params = dict(q=search_phrase(query), status=optional_enum(
+        query, "status", ("Pending", "Approved", "Suspended", "Closing", "Closed")))
+    result = paged(conn, """
+        SELECT o.organization_id,o.organization_name,o.organization_type,o.description,o.status,o.created_at,
+          (SELECT count(*) FROM organization_member m WHERE m.organization_id=o.organization_id
+             AND m.status='Active') AS member_count,
+          (SELECT count(*) FROM organization_member m WHERE m.organization_id=o.organization_id
+             AND m.status='Active' AND m.member_role='Manager') AS manager_count,
+          (SELECT group_concat(name,'、') FROM (SELECT u.user_name AS name FROM organization_member m
+             JOIN user_account u USING(user_id) WHERE m.organization_id=o.organization_id
+             AND m.status='Active' AND m.member_role='Manager' ORDER BY m.user_id LIMIT 3)) AS manager_names,
+          (SELECT count(*) FROM event e WHERE e.organization_id=o.organization_id) AS event_count
+        FROM organization o
+        WHERE (:q='' OR instr(lower(o.organization_name),lower(:q))>0) AND (:status='' OR o.status=:status)
+    """, params, "(status='Pending') DESC,organization_name,organization_id", query)
+    result["organizations"] = result.pop("items")
+    return result
+
+
+def admin_organization_members(conn, oid, query):
+    if not conn.execute("SELECT 1 FROM organization WHERE organization_id=?", (oid,)).fetchone():
+        raise ApiError(404, "找不到這個組織")
+    params = dict(oid=oid, q=search_phrase(query))
+    result = paged(conn, """
+        SELECT m.organization_id,m.user_id,m.member_role,m.joined_at,u.user_name,u.email,u.account_status
+        FROM organization_member m JOIN user_account u USING(user_id)
+        WHERE m.organization_id=:oid AND m.status='Active'
+          AND (:q='' OR instr(lower(u.user_name),lower(:q))>0 OR instr(lower(u.email),lower(:q))>0)
+    """, params, "(member_role='Manager') DESC,user_name,user_id", query)
+    result["members"] = result.pop("items")
+    return result
+
+
+def admin_accounts(conn, query):
+    params = dict(q=search_phrase(query), status=optional_enum(
+        query, "status", ("Active", "Suspended", "Deactivated")))
+    result = paged(conn, """
+        SELECT u.user_id,u.user_name,u.email,u.account_status,u.created_at,
+          EXISTS(SELECT 1 FROM user_role ur JOIN role r USING(role_id)
+                 WHERE ur.user_id=u.user_id AND r.role_name='Admin') AS is_admin,
+          (SELECT count(*) FROM organization_member m WHERE m.user_id=u.user_id AND m.status='Active') AS organization_count
+        FROM user_account u WHERE u.email <> 'deleted:' || u.user_id
+          AND (:q='' OR instr(lower(u.email),lower(:q))>0 OR instr(lower(u.user_name),lower(:q))>0)
+          AND (:status='' OR u.account_status=:status)
+    """, params, "user_id", query, default_size=25)
+    result["accounts"] = result.pop("items")
+    result["limit"] = result["page_size"]
+    return result
+
+
+def admin_events(conn, query):
+    params = dict(q=search_phrase(query), status=optional_enum(
+        query, "status", ("Draft", "Published", "Cancelled", "Removed")))
+    result = paged(conn, """
+        SELECT e.event_id,e.title,e.status,e.start_time,e.registration_type,e.capacity,e.created_at,
+          COALESCE(o.organization_name,h.host_alias,u.user_name) AS host_name,
+          (SELECT count(*) FROM registration r WHERE r.event_id=e.event_id AND r.status='Confirmed') AS confirmed_count
+        FROM event e JOIN user_account u ON u.user_id=e.created_by
+        LEFT JOIN organization o ON o.organization_id=e.organization_id
+        LEFT JOIN event_host h ON h.event_id=e.event_id
+        WHERE (:q='' OR instr(lower(e.title),lower(:q))>0
+               OR instr(lower(COALESCE(o.organization_name,h.host_alias,u.user_name)),lower(:q))>0)
+          AND (:status='' OR e.status=:status)
+    """, params, "created_at DESC,event_id DESC", query)
+    result["events"] = result.pop("items")
+    return result
+
+
+def admin_applications(conn, query):
+    """One review inbox over the three admin-reviewed request tables, told apart by kind."""
+    params = dict(kind=optional_enum(query, "kind", ("creation", "closure", "legacy")),
+                  status=optional_enum(query, "status", ("Pending", "Approved", "Rejected", "Withdrawn")),
+                  q=search_phrase(query))
+    result = paged(conn, """
+        SELECT * FROM (
+          SELECT 'creation' AS kind,a.application_id AS id,a.organization_name,a.user_id,
+            u.user_name AS applicant_name,u.email AS applicant_email,a.description AS summary,
+            a.organization_type,a.applicant_position,a.qualification,a.contact_email,a.verification_note,
+            a.status,a.created_at,a.review_note
+          FROM organization_application a JOIN user_account u USING(user_id)
+          UNION ALL
+          SELECT 'closure',r.request_id,o.organization_name,r.user_id,u.user_name,u.email,r.reason,
+            NULL,NULL,NULL,NULL,NULL,r.status,r.created_at,r.review_note
+          FROM organization_closure_request r JOIN organization o USING(organization_id)
+          JOIN user_account u USING(user_id)
+          UNION ALL
+          SELECT 'legacy',r.request_id,r.organization_name,r.user_id,u.user_name,u.email,r.reason,
+            NULL,NULL,NULL,NULL,NULL,r.status,r.created_at,r.review_note
+          FROM organization_request r JOIN user_account u USING(user_id))
+        WHERE (:kind='' OR kind=:kind) AND (:status='' OR status=:status)
+          AND (:q='' OR instr(lower(organization_name),lower(:q))>0
+               OR instr(lower(applicant_name),lower(:q))>0 OR instr(lower(applicant_email),lower(:q))>0)
+    """, params, "(status='Pending') DESC,created_at DESC,id DESC", query)
+    result["applications"] = result.pop("items")
+    return result
+
+
 def route(events, method, path, query, body):
     conn, user = events.conn, events.user
     if path == "/api/organization-closures":
@@ -946,6 +1127,17 @@ def route(events, method, path, query, body):
         return {"user": user}
     if method == "GET" and path == "/api/meta":
         return metadata(conn)
+    if method == "POST" and path == "/api/profile":
+        require_user(user)
+        name = text_field(body, "user_name", 50)
+        conn.execute("UPDATE user_account SET user_name=? WHERE user_id=?", (name, user["user_id"]))
+        return {"user": user_profile(conn, user["user_id"])}
+    removal = re.fullmatch(r"/api/events/([0-9]{1,18})/attendees/([0-9]{1,18})/remove", path)
+    if method == "POST" and removal:
+        require_user(user)
+        return events.remove_attendee(int(removal[1]), int(removal[2]))
+    if method == "GET" and path == "/api/spotlight":
+        return events.spotlight()
     if method == "GET" and path == "/api/official-events":
         return ntu_event_sync.directory()
     if path == "/api/events":
@@ -971,7 +1163,7 @@ def route(events, method, path, query, body):
         if method == "GET" and action == "attendees":
             event = events.get(eid)
             if not (event["can_manage"] or user["is_admin"]):
-                raise ApiError(403, "僅供該活動管理者查看")
+                raise ApiError(403, "僅供該活動主辦者查看")
             return {"attendees": rows(conn, """SELECT r.user_id,u.user_name,u.email,r.status,r.registered_at,r.cancelled_at
                 FROM registration r JOIN user_account u USING(user_id) WHERE r.event_id=?
                 ORDER BY r.registered_at DESC,r.registration_id DESC""", (eid,))}
@@ -988,11 +1180,16 @@ def route(events, method, path, query, body):
             except (OSError, RuntimeError, ValueError) as exc:
                 raise ApiError(503, "行為統計暫時無法使用") from exc
         if method == "GET" and path == "/api/admin/accounts":
-            phrase = text_field(query, "q", 150, required=False) or ""
-            return {"accounts": rows(conn, """SELECT user_id,user_name,email,account_status,created_at
-                FROM user_account WHERE email <> 'deleted:' || user_id
-                AND (instr(lower(email),lower(?))>0 OR instr(lower(user_name),lower(?))>0)
-                ORDER BY user_id LIMIT 100""", (phrase, phrase)), "limit": 100}
+            return admin_accounts(conn, query)
+        if method == "GET" and path == "/api/admin/organizations":
+            return admin_organizations(conn, query)
+        org_members = re.fullmatch(r"/api/admin/organizations/([0-9]{1,18})/members", path)
+        if method == "GET" and org_members:
+            return admin_organization_members(conn, int(org_members[1]), query)
+        if method == "GET" and path == "/api/admin/events":
+            return admin_events(conn, query)
+        if method == "GET" and path == "/api/admin/applications":
+            return admin_applications(conn, query)
         account = re.fullmatch(r"/api/admin/accounts/([0-9]{1,18})", path)
         if method == "DELETE" and account:
             uid = int(account[1])
@@ -1011,7 +1208,8 @@ def route(events, method, path, query, body):
             status = enum(body, "account_status", ("Active", "Suspended", "Deactivated"))
             if uid == user["user_id"]:
                 raise ApiError(409, "不可停用目前管理員帳號")
-            if status == "Deactivated":
+            if status != "Active":
+                # A suspended manager no longer counts, so the same last-manager rule applies.
                 protect_last_manager(conn, uid)
             if not conn.execute("""UPDATE user_account SET account_status=?
                     WHERE user_id=? AND email <> 'deleted:' || user_id""", (status, uid)).rowcount:

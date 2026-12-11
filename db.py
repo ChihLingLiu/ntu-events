@@ -74,7 +74,7 @@ def _people(con, anchor):
         (3, 6, "Manager", joined),
     ])
     con.executemany("INSERT INTO category(category_name,is_active) VALUES(?,1)", [
-        (name,) for name in ("學術講座", "藝文展演", "社團生活", "運動健康", "職涯探索", "實作工作坊")
+        (name,) for name in ("學術講座", "藝文展演", "社團生活", "運動健康", "職涯探索", "實作工作坊", "其他")
     ])
     con.executemany("INSERT INTO venue(venue_name,address) VALUES(?,?)", [
         ("第一學生活動中心", "校總區・椰林大道"), ("博雅教學館", "校總區・博雅教學館"),
@@ -183,6 +183,13 @@ def _seed(con, anchor=None, public_sessions=PUBLIC_SESSIONS):
         event_id = _internal(con, template, start, opens, attendance+rng.randint(1, 25),
                              owner=5, organization=2, suffix=f"｜{start:%Y.%m.%d}")
         _interactions(con, rng, event_id, opens, start-timedelta(hours=2), attendance, rng.randint(35, 120))
+
+
+def ensure_other_category(con):
+    """Older databases predate the catch-all category; add it once, never rename user data."""
+    with con:
+        con.execute("""INSERT INTO category(category_name,is_active)
+            SELECT '其他',1 WHERE NOT EXISTS (SELECT 1 FROM category WHERE category_name='其他')""")
 
 
 def init_db():
