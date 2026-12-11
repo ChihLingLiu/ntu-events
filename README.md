@@ -132,7 +132,7 @@ python3 generate_data.py --size large --seed 11507 --date 2026-12-06 --output p6
 
 ## 備份與還原
 
-[demo-backup.zip](demo-backup.zip) 是可直接還原的展示快照，含 SQLite 資料庫與可跨 DBM 格式匯入的行為紀錄。活動 1 在此快照的報名截止時間為 2026-12-26 12:00（臺北時間）。需要跨資料庫同一時間點的快照時，請先停止伺服器。
+[demo-backup.zip](demo-backup.zip) 是可直接還原的展示快照，含 SQLite 資料庫與可跨 DBM 格式匯入的行為紀錄。快照於 2026-12-11 以全新資料加上 `demo_personas.py` 建立，包含 7 個活動分類（含「其他」）、152 場活動，以及全部 11 個可登入的示範帳號（密碼皆為 `Demo2026!`）。活動 1 的報名截止時間為 2027-01-10 12:00（臺北時間）；5 場只剩 1 個名額的示範活動，最早於 2026-12-18 截止。需要跨資料庫同一時間點的快照時，請先停止伺服器。
 
 ```sh
 python3 backup.py save my-backup.zip
