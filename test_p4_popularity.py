@@ -38,10 +38,11 @@ class PopularityTests(unittest.TestCase):
             service = api.Events(conn, None, None)
             service.window_end = at
             self.assertEqual(service.recent_views(eid), 1)
-        before = analytics.analytics_summary()["views"]
+        # Compare persisted records so elapsed wall time cannot move the fixture into the window.
+        before = analytics.export_log()
         self.request(None, "GET", path)
         self.request(1, "GET", path, query={"refresh": "1"})
-        self.assertEqual(analytics.analytics_summary()["views"], before)
+        self.assertEqual(analytics.export_log(), before)
 
     def test_popular_filters_before_pagination_and_ignores_favorites(self):
         fixture = test_event_usability.EventUsabilityTests.payload(self, organization_id=1)

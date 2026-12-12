@@ -39,6 +39,8 @@ SIZES = {
     "small": Size(1000, 9, 120, 200, 2500),
     "medium": Size(5000, 48, 3000, 1600, 80000),
     "large": Size(15000, 153, 15000, 6000, 500000),
+    # For the index/performance chapter: about 2.5 million registration rows.
+    "xlarge": Size(80000, 400, 80000, 75000, 1000000),
 }
 
 
