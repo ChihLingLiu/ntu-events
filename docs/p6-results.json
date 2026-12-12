@@ -1,0 +1,602 @@
+{
+  "small": {
+    "tables": {
+      "category": 6,
+      "event": 200,
+      "event_audience": 8,
+      "event_cancellation": 1,
+      "event_category": 337,
+      "event_host": 0,
+      "favorite": 10509,
+      "membership_application": 134,
+      "membership_history": 132,
+      "organization": 9,
+      "organization_application": 9,
+      "organization_closure_request": 4,
+      "organization_member": 120,
+      "organization_request": 0,
+      "registration": 16659,
+      "role": 2,
+      "user_account": 1000,
+      "user_role": 1001,
+      "venue": 9
+    },
+    "views": {
+      "total": 2500,
+      "recent_7_days": 149,
+      "older": 2351,
+      "event_count": 60,
+      "top_5_events": [
+        [
+          194,
+          206
+        ],
+        [
+          157,
+          205
+        ],
+        [
+          200,
+          190
+        ],
+        [
+          181,
+          180
+        ],
+        [
+          156,
+          177
+        ]
+      ],
+      "sample_event": 200,
+      "sample_distinct_viewers": 64,
+      "sample_repeated_views": 126,
+      "logical_sha256_sum": "ce07b65a4d7011cba1766ed6042cf9a54d49a8e70e38263b30da679f87a9b2f5"
+    },
+    "distribution": {
+      "event": {
+        "Cancelled": 1,
+        "Draft": 3,
+        "Published": 196
+      },
+      "organization": {
+        "Approved": 6,
+        "Closed": 1,
+        "Closing": 1,
+        "Pending": 1
+      },
+      "organization_member": {
+        "Active": 114,
+        "Left": 6
+      },
+      "registration": {
+        "Cancelled": 1452,
+        "Confirmed": 15207
+      },
+      "membership_history": {
+        "Baseline": 4,
+        "Joined": 116,
+        "Left": 6,
+        "Promoted": 6
+      },
+      "organization_application": {
+        "Approved": 6,
+        "Pending": 1,
+        "Rejected": 1,
+        "Withdrawn": 1
+      },
+      "membership_application": {
+        "Approved": 116,
+        "Pending": 5,
+        "Rejected": 7,
+        "Withdrawn": 6
+      },
+      "organization_closure_request": {
+        "Approved": 1,
+        "Pending": 1,
+        "Rejected": 1,
+        "Withdrawn": 1
+      },
+      "events_by_month": {
+        "2025-09": 6,
+        "2025-10": 3,
+        "2025-11": 7,
+        "2025-12": 7,
+        "2026-01": 3,
+        "2026-02": 1,
+        "2026-03": 1,
+        "2026-04": 18,
+        "2026-05": 23,
+        "2026-06": 16,
+        "2026-07": 17,
+        "2026-08": 17,
+        "2026-09": 16,
+        "2026-10": 20,
+        "2026-11": 19,
+        "2026-12": 22,
+        "2027-01": 4
+      },
+      "registrations_by_month": {
+        "2025-08": 1,
+        "2025-09": 258,
+        "2025-10": 79,
+        "2025-11": 253,
+        "2025-12": 247,
+        "2026-01": 141,
+        "2026-02": 152,
+        "2026-03": 152,
+        "2026-04": 1802,
+        "2026-05": 1917,
+        "2026-06": 1602,
+        "2026-07": 1936,
+        "2026-08": 1926,
+        "2026-09": 1839,
+        "2026-10": 2009,
+        "2026-11": 1816,
+        "2026-12": 529
+      },
+      "events_by_category": {
+        "學術講座": 55,
+        "實作工作坊": 90,
+        "社團生活": 62,
+        "職涯探索": 34,
+        "藝文展演": 69,
+        "運動健康": 27
+      },
+      "seat_utilization": {
+        "empty": 2,
+        "full": 9,
+        "partial": 183
+      },
+      "largest_organizations": {
+        "7": 30,
+        "5": 22,
+        "6": 17,
+        "4": 16,
+        "8": 14
+      },
+      "membership_review_days": [
+        1.0,
+        10.03,
+        21.0
+      ]
+    },
+    "integrity_check": "ok",
+    "foreign_key_violations": 0,
+    "violations": {
+      "schema_and_connection": 0,
+      "account_uniqueness": 0,
+      "participation_uniqueness": 0,
+      "role_separation": 0,
+      "effective_manager": 0,
+      "history_matches_current_membership": 0,
+      "history_chain": 0,
+      "member_period": 0,
+      "application_dates": 0,
+      "creation_decision": 0,
+      "membership_decision": 0,
+      "closure_lifecycle": 0,
+      "event_dates_and_ownership": 0,
+      "capacity": 0,
+      "registration_eligibility_and_dates": 0,
+      "event_cancellation": 0,
+      "favorite_dates": 0
+    },
+    "relational_sha256": "588e627763aaa142708af48ffe994dfeb0b033b06610587d0831c282584b15a9",
+    "bytes": {
+      "behavior.bak": 197855,
+      "behavior.dat": 1280001,
+      "behavior.dir": 197855,
+      "behavior.lock": 0,
+      "events.sqlite3": 2666496
+    },
+    "profile": "small",
+    "seed": 11507,
+    "baseline_date": "2026-12-06",
+    "python": "3.9.6",
+    "sqlite": "3.51.0",
+    "platform": "macOS-26.2-arm64-arm-64bit",
+    "generation_seconds": 1.135,
+    "validation_seconds": 0.158
+  },
+  "medium": {
+    "tables": {
+      "category": 6,
+      "event": 1600,
+      "event_audience": 224,
+      "event_cancellation": 77,
+      "event_category": 2699,
+      "event_host": 0,
+      "favorite": 31351,
+      "membership_application": 3131,
+      "membership_history": 3090,
+      "organization": 48,
+      "organization_application": 60,
+      "organization_closure_request": 8,
+      "organization_member": 3000,
+      "organization_request": 0,
+      "registration": 61045,
+      "role": 2,
+      "user_account": 5000,
+      "user_role": 5001,
+      "venue": 9
+    },
+    "views": {
+      "total": 80000,
+      "recent_7_days": 10540,
+      "older": 69460,
+      "event_count": 1427,
+      "top_5_events": [
+        [
+          200,
+          362
+        ],
+        [
+          659,
+          353
+        ],
+        [
+          496,
+          350
+        ],
+        [
+          1476,
+          348
+        ],
+        [
+          1564,
+          347
+        ]
+      ],
+      "sample_event": 1600,
+      "sample_distinct_viewers": 3,
+      "sample_repeated_views": 0,
+      "logical_sha256_sum": "1c488b86d45d423476c891c3ef7d3a6c2501d93a8dffefe6ecffef2a6be485ee"
+    },
+    "distribution": {
+      "event": {
+        "Cancelled": 77,
+        "Draft": 33,
+        "Published": 1490
+      },
+      "organization": {
+        "Approved": 43,
+        "Closed": 2,
+        "Closing": 2,
+        "Pending": 1
+      },
+      "organization_member": {
+        "Active": 2955,
+        "Left": 45
+      },
+      "registration": {
+        "Cancelled": 6801,
+        "Confirmed": 54244
+      },
+      "membership_history": {
+        "Baseline": 4,
+        "Joined": 2996,
+        "Left": 45,
+        "Promoted": 45
+      },
+      "organization_application": {
+        "Approved": 45,
+        "Pending": 5,
+        "Rejected": 5,
+        "Withdrawn": 5
+      },
+      "membership_application": {
+        "Approved": 2996,
+        "Pending": 43,
+        "Rejected": 47,
+        "Withdrawn": 45
+      },
+      "organization_closure_request": {
+        "Approved": 2,
+        "Pending": 2,
+        "Rejected": 2,
+        "Withdrawn": 2
+      },
+      "events_by_month": {
+        "2025-09": 68,
+        "2025-10": 116,
+        "2025-11": 110,
+        "2025-12": 141,
+        "2026-01": 32,
+        "2026-02": 18,
+        "2026-03": 116,
+        "2026-04": 105,
+        "2026-05": 122,
+        "2026-06": 47,
+        "2026-07": 49,
+        "2026-08": 47,
+        "2026-09": 111,
+        "2026-10": 125,
+        "2026-11": 125,
+        "2026-12": 219,
+        "2027-01": 49
+      },
+      "registrations_by_month": {
+        "2025-08": 61,
+        "2025-09": 2718,
+        "2025-10": 3553,
+        "2025-11": 3864,
+        "2025-12": 3840,
+        "2026-01": 853,
+        "2026-02": 1326,
+        "2026-03": 3839,
+        "2026-04": 4840,
+        "2026-05": 4405,
+        "2026-06": 3024,
+        "2026-07": 3004,
+        "2026-08": 3496,
+        "2026-09": 4583,
+        "2026-10": 5905,
+        "2026-11": 4997,
+        "2026-12": 6737
+      },
+      "events_by_category": {
+        "學術講座": 443,
+        "實作工作坊": 783,
+        "社團生活": 487,
+        "職涯探索": 181,
+        "藝文展演": 615,
+        "運動健康": 190
+      },
+      "seat_utilization": {
+        "empty": 105,
+        "full": 199,
+        "partial": 1260
+      },
+      "largest_organizations": {
+        "21": 207,
+        "7": 138,
+        "12": 128,
+        "37": 116,
+        "23": 110
+      },
+      "membership_review_days": [
+        1.0,
+        10.81,
+        21.0
+      ]
+    },
+    "integrity_check": "ok",
+    "foreign_key_violations": 0,
+    "violations": {
+      "schema_and_connection": 0,
+      "account_uniqueness": 0,
+      "participation_uniqueness": 0,
+      "role_separation": 0,
+      "effective_manager": 0,
+      "history_matches_current_membership": 0,
+      "history_chain": 0,
+      "member_period": 0,
+      "application_dates": 0,
+      "creation_decision": 0,
+      "membership_decision": 0,
+      "closure_lifecycle": 0,
+      "event_dates_and_ownership": 0,
+      "capacity": 0,
+      "registration_eligibility_and_dates": 0,
+      "event_cancellation": 0,
+      "favorite_dates": 0
+    },
+    "relational_sha256": "e415721e210286b1dc6310a48f6d36c7440aa5f5649f38fd25e943ac5fc0d774",
+    "bytes": {
+      "behavior.bak": 6458324,
+      "behavior.dat": 40960001,
+      "behavior.dir": 6458324,
+      "behavior.lock": 0,
+      "events.sqlite3": 10334208
+    },
+    "profile": "medium",
+    "seed": 11507,
+    "baseline_date": "2026-12-06",
+    "python": "3.9.6",
+    "sqlite": "3.51.0",
+    "platform": "macOS-26.2-arm64-arm-64bit",
+    "generation_seconds": 9.017,
+    "validation_seconds": 2.5
+  },
+  "large": {
+    "tables": {
+      "category": 6,
+      "event": 6000,
+      "event_audience": 826,
+      "event_cancellation": 306,
+      "event_category": 10074,
+      "event_host": 0,
+      "favorite": 93767,
+      "membership_application": 15446,
+      "membership_history": 15300,
+      "organization": 153,
+      "organization_application": 204,
+      "organization_closure_request": 17,
+      "organization_member": 15000,
+      "organization_request": 0,
+      "registration": 204195,
+      "role": 2,
+      "user_account": 15000,
+      "user_role": 15001,
+      "venue": 9
+    },
+    "views": {
+      "total": 500000,
+      "recent_7_days": 83022,
+      "older": 416978,
+      "event_count": 5720,
+      "top_5_events": [
+        [
+          592,
+          609
+        ],
+        [
+          1551,
+          603
+        ],
+        [
+          1363,
+          602
+        ],
+        [
+          2419,
+          594
+        ],
+        [
+          3919,
+          594
+        ]
+      ],
+      "sample_event": 6000,
+      "sample_distinct_viewers": 17,
+      "sample_repeated_views": 3,
+      "logical_sha256_sum": "ad000540212b54ef606a70648799e0e5237cd10142a5ec9e9a235c2da1eeeede"
+    },
+    "distribution": {
+      "event": {
+        "Cancelled": 306,
+        "Draft": 133,
+        "Published": 5561
+      },
+      "organization": {
+        "Approved": 144,
+        "Closed": 4,
+        "Closing": 4,
+        "Pending": 1
+      },
+      "organization_member": {
+        "Active": 14850,
+        "Left": 150
+      },
+      "registration": {
+        "Cancelled": 24149,
+        "Confirmed": 180046
+      },
+      "membership_history": {
+        "Baseline": 4,
+        "Joined": 14996,
+        "Left": 150,
+        "Promoted": 150
+      },
+      "organization_application": {
+        "Approved": 150,
+        "Pending": 18,
+        "Rejected": 18,
+        "Withdrawn": 18
+      },
+      "membership_application": {
+        "Approved": 14996,
+        "Pending": 146,
+        "Rejected": 154,
+        "Withdrawn": 150
+      },
+      "organization_closure_request": {
+        "Approved": 4,
+        "Pending": 4,
+        "Rejected": 4,
+        "Withdrawn": 5
+      },
+      "events_by_month": {
+        "2025-09": 267,
+        "2025-10": 458,
+        "2025-11": 430,
+        "2025-12": 448,
+        "2026-01": 112,
+        "2026-02": 106,
+        "2026-03": 413,
+        "2026-04": 438,
+        "2026-05": 491,
+        "2026-06": 110,
+        "2026-07": 130,
+        "2026-08": 144,
+        "2026-09": 458,
+        "2026-10": 454,
+        "2026-11": 437,
+        "2026-12": 879,
+        "2027-01": 225
+      },
+      "registrations_by_month": {
+        "2025-08": 184,
+        "2025-09": 10825,
+        "2025-10": 14526,
+        "2025-11": 14128,
+        "2025-12": 12256,
+        "2026-01": 3582,
+        "2026-02": 6316,
+        "2026-03": 14476,
+        "2026-04": 16066,
+        "2026-05": 14635,
+        "2026-06": 4697,
+        "2026-07": 6075,
+        "2026-08": 7654,
+        "2026-09": 15199,
+        "2026-10": 15166,
+        "2026-11": 17380,
+        "2026-12": 31030
+      },
+      "events_by_category": {
+        "學術講座": 1625,
+        "實作工作坊": 2894,
+        "社團生活": 1800,
+        "職涯探索": 681,
+        "藝文展演": 2335,
+        "運動健康": 739
+      },
+      "seat_utilization": {
+        "empty": 356,
+        "full": 722,
+        "partial": 4786
+      },
+      "largest_organizations": {
+        "21": 364,
+        "62": 320,
+        "65": 317,
+        "93": 247,
+        "49": 227
+      },
+      "membership_review_days": [
+        1.0,
+        10.96,
+        21.0
+      ]
+    },
+    "integrity_check": "ok",
+    "foreign_key_violations": 0,
+    "violations": {
+      "schema_and_connection": 0,
+      "account_uniqueness": 0,
+      "participation_uniqueness": 0,
+      "role_separation": 0,
+      "effective_manager": 0,
+      "history_matches_current_membership": 0,
+      "history_chain": 0,
+      "member_period": 0,
+      "application_dates": 0,
+      "creation_decision": 0,
+      "membership_decision": 0,
+      "closure_lifecycle": 0,
+      "event_dates_and_ownership": 0,
+      "capacity": 0,
+      "registration_eligibility_and_dates": 0,
+      "event_cancellation": 0,
+      "favorite_dates": 0
+    },
+    "relational_sha256": "cb0b51f943da1bc05c17eccb7ad5fb05afcfd21448963517581d1bf258b7772f",
+    "bytes": {
+      "behavior.bak": 40783012,
+      "behavior.dat": 256000001,
+      "behavior.dir": 40783012,
+      "behavior.lock": 0,
+      "events.sqlite3": 35233792
+    },
+    "profile": "large",
+    "seed": 11507,
+    "baseline_date": "2026-12-06",
+    "python": "3.9.6",
+    "sqlite": "3.51.0",
+    "platform": "macOS-26.2-arm64-arm-64bit",
+    "generation_seconds": 44.179,
+    "validation_seconds": 13.481
+  }
+}

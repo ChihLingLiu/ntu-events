@@ -1,0 +1,13 @@
+test_interrupted_build_has_no_completion_manifest (test_p6_generation.GenerationTests) ... ok
+test_portable_backup_restore_and_application_ranking (test_p6_generation.GenerationTests) ... ok
+test_profiles_and_verified_population (test_p6_generation.GenerationTests) ... ok
+test_refuses_existing_and_protected_data (test_p6_generation.GenerationTests) ... ok
+test_same_seed_reproduces_logical_content (test_p6_generation.GenerationTests) ... ok
+test_snapshot_preserves_former_member_registrations (test_p6_generation.GenerationTests) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 4.231s
+
+OK
+已備份至 /var/folders/mv/zyry8px5243gktmtfcm69xmm0000gn/T/tmpxs2amcth/small.zip
+已還原至 /var/folders/mv/zyry8px5243gktmtfcm69xmm0000gn/T/tmpxs2amcth/restored

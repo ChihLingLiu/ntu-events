@@ -6,6 +6,7 @@ import os
 import random
 import secrets
 import sqlite3
+from migrations import migrate, supported_version
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -16,12 +17,14 @@ DEMO_PASSWORD = "Demo2026!"
 ITERATIONS = 600_000
 
 
-def connect():
-    directory = Path(os.environ.get("NTU_DATA_DIR", ROOT / "data"))
+def connect(directory=None):
+    directory = Path(directory if directory is not None else os.environ.get("NTU_DATA_DIR", ROOT / "data"))
     directory.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(directory / "events.sqlite3", timeout=10)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
+    # SQLite REPLACE executes implicit DELETE triggers only in recursive mode.
+    con.execute("PRAGMA recursive_triggers = ON")
     return con
 
 
@@ -61,17 +64,17 @@ def _people(con, anchor):
     con.executemany("INSERT INTO role VALUES(?,?)", [(1, "User"), (2, "Admin")])
     con.execute("INSERT INTO user_role SELECT user_id,1 FROM user_account")
     con.execute("INSERT INTO user_role VALUES(3,2)")
-    con.executemany("INSERT INTO organization VALUES(?,?,?,?,?)", [
-        (1, "校園策展小組", "學生自組的跨領域活動團隊。", joined, "Approved"),
-        (2, "日常觀察社", "以散步與攝影記錄臺大生活。", joined, "Approved"),
-        (3, "永續生活讀書會", "校園永續議題交流與實作。", joined, "Pending"),
+    con.executemany("INSERT INTO organization(organization_id,organization_name,description,created_at,status) VALUES(?,?,?,?,?)", [
+        (1, "台大管院學生會", "課程示範：管院學生活動組織，非官方授權帳號。", joined, "Approved"),
+        (2, "台大桌球隊", "課程示範：桌球練習與交流，非官方授權帳號。", joined, "Approved"),
+        (3, "吉他社", "課程示範：吉他練習與演出，非官方授權帳號。", joined, "Pending"),
     ])
-    con.executemany("INSERT INTO organization_member VALUES(?,?,?,?)", [
+    con.executemany("INSERT INTO organization_member(organization_id,user_id,member_role,joined_at) VALUES(?,?,?,?)", [
         (1, 2, "Manager", joined), (1, 1, "Member", joined), (2, 5, "Manager", joined),
         (3, 6, "Manager", joined),
     ])
     con.executemany("INSERT INTO category(category_name,is_active) VALUES(?,1)", [
-        (name,) for name in ("學術講座", "藝文展演", "社團生活", "運動健康", "職涯探索", "實作工作坊")
+        (name,) for name in ("學術講座", "藝文展演", "社團生活", "運動健康", "職涯探索", "實作工作坊", "其他")
     ])
     con.executemany("INSERT INTO venue(venue_name,address) VALUES(?,?)", [
         ("第一學生活動中心", "校總區・椰林大道"), ("博雅教學館", "校總區・博雅教學館"),
@@ -150,10 +153,11 @@ def _interactions(con, rng, event_id, opens, until, nreg, nfav):
                      for uid in rng.sample(range(10, 805), nfav)])
 
 
-def _seed(con):
-    seed_date = os.environ.get("NTU_SEED_DATE")
-    anchor = (datetime.fromisoformat(seed_date) if seed_date else datetime.now(TAIPEI)).replace(
-        hour=0, minute=0, second=0, microsecond=0, tzinfo=None)
+def _seed(con, anchor=None, public_sessions=PUBLIC_SESSIONS):
+    if anchor is None:
+        seed_date = os.environ.get("NTU_SEED_DATE")
+        anchor = (datetime.fromisoformat(seed_date) if seed_date else datetime.now(TAIPEI)).replace(
+            hour=0, minute=0, second=0, microsecond=0, tzinfo=None)
     rng = random.Random(11507)
     _people(con, anchor)
     for i, template in enumerate(WORKSHOPS):
@@ -164,7 +168,7 @@ def _seed(con):
         event_id = _internal(con, template, start, opens, 1 if i == 0 else 40 + i*3,
                              owner=2 if i % 3 != 1 else 1, organization=1 if i % 3 != 1 else None)
         _interactions(con, rng, event_id, opens, anchor, 0 if i == 0 else 4 + i*2, rng.randint(2, 24))
-    for title, description, venue, cats, start, end, opens, closes, source in PUBLIC_SESSIONS:
+    for title, description, venue, cats, start, end, opens, closes, source in public_sessions:
         url = "https://my.ntu.edu.tw/actregister/sessionList.aspx?actID=" + source
         _event(con, title, description + "（臺大公開活動，場次與報名異動依官方公告。）",
                cats, venue, start, end, opens, closes, owner=3, organization=None, external_url=url)
@@ -181,15 +185,19 @@ def _seed(con):
         _interactions(con, rng, event_id, opens, start-timedelta(hours=2), attendance, rng.randint(35, 120))
 
 
+def ensure_other_category(con):
+    """Older databases predate the catch-all category; add it once, never rename user data."""
+    with con:
+        con.execute("""INSERT INTO category(category_name,is_active)
+            SELECT '其他',1 WHERE NOT EXISTS (SELECT 1 FROM category WHERE category_name='其他')""")
+
+
 def init_db():
-    with closing(connect()) as con, con:
+    with closing(connect()) as con:
+        supported_version(con)
+        seeded = migrate(con, seed=_seed)
         con.execute("PRAGMA journal_mode=WAL")
-        # Lock before inspecting the seed marker so two startup processes cannot both seed.
-        con.executescript("BEGIN IMMEDIATE;\n" + (ROOT / "schema.sql").read_text(encoding="utf-8"))
-        if con.execute("PRAGMA user_version").fetchone()[0] == 0:
-            _seed(con)
-            con.execute("ANALYZE")
-            con.execute("PRAGMA user_version=1")
+        return seeded
 
 
 if __name__ == "__main__":

@@ -1,0 +1,197 @@
+erDiagram
+    category {
+        INTEGER category_id PK
+        TEXT category_name
+        INTEGER is_active
+    }
+    event {
+        INTEGER event_id PK
+        INTEGER created_by FK
+        INTEGER organization_id FK
+        INTEGER venue_id FK
+        TEXT title
+        TEXT description
+        TEXT start_time
+        TEXT end_time
+        TEXT location_type
+        TEXT online_url
+        TEXT registration_type
+        TEXT registration_start
+        TEXT registration_end
+        TEXT registration_url
+        INTEGER capacity
+        TEXT status
+        TEXT created_at
+    }
+    event_audience {
+        INTEGER event_id PK
+    }
+    event_cancellation {
+        INTEGER event_id PK
+        TEXT cancelled_at
+        INTEGER cancelled_by FK
+        TEXT reason
+    }
+    event_category {
+        INTEGER event_id PK
+        INTEGER category_id PK
+    }
+    event_host {
+        INTEGER event_id PK
+        TEXT host_alias
+    }
+    favorite {
+        INTEGER user_id PK
+        INTEGER event_id PK
+        TEXT created_at
+    }
+    membership_application {
+        INTEGER application_id PK
+        INTEGER user_id FK
+        INTEGER organization_id FK
+        TEXT application_type
+        TEXT target_role
+        TEXT qualification
+        TEXT status
+        TEXT created_at
+        TEXT reviewed_at
+        INTEGER reviewed_by FK
+        TEXT review_note
+        TEXT withdrawn_at
+    }
+    membership_history {
+        INTEGER history_id PK
+        INTEGER organization_id FK
+        INTEGER user_id FK
+        TEXT from_role
+        TEXT to_role
+        TEXT from_status
+        TEXT to_status
+        TEXT change_type
+        TEXT changed_at
+        INTEGER actor_id FK
+        INTEGER membership_application_id FK
+        INTEGER organization_application_id FK
+        INTEGER legacy_request_id FK
+    }
+    organization {
+        INTEGER organization_id PK
+        TEXT organization_name
+        TEXT description
+        TEXT created_at
+        TEXT status
+        TEXT organization_type
+        TEXT contact_email
+    }
+    organization_application {
+        INTEGER application_id PK
+        INTEGER user_id FK
+        TEXT organization_name
+        TEXT organization_type
+        TEXT description
+        TEXT applicant_position
+        TEXT qualification
+        TEXT contact_email
+        TEXT verification_note
+        INTEGER organization_id FK
+        TEXT status
+        TEXT created_at
+        TEXT reviewed_at
+        INTEGER reviewed_by FK
+        TEXT review_note
+        TEXT withdrawn_at
+    }
+    organization_closure_request {
+        INTEGER request_id PK
+        INTEGER user_id FK
+        INTEGER organization_id FK
+        TEXT reason
+        TEXT status
+        TEXT created_at
+        TEXT reviewed_at
+        INTEGER reviewed_by FK
+        TEXT review_note
+        TEXT withdrawn_at
+    }
+    organization_member {
+        INTEGER organization_id PK
+        INTEGER user_id PK
+        TEXT member_role
+        TEXT joined_at
+        TEXT status
+    }
+    organization_request {
+        INTEGER request_id PK
+        INTEGER user_id FK
+        INTEGER organization_id FK
+        TEXT organization_name
+        TEXT reason
+        TEXT status
+        TEXT created_at
+        TEXT reviewed_at
+        INTEGER reviewed_by FK
+        TEXT review_note
+    }
+    registration {
+        INTEGER registration_id PK
+        INTEGER user_id FK
+        INTEGER event_id FK
+        TEXT registered_at
+        TEXT status
+        TEXT cancelled_at
+    }
+    role {
+        INTEGER role_id PK
+        TEXT role_name
+    }
+    user_account {
+        INTEGER user_id PK
+        TEXT user_name
+        TEXT email
+        TEXT password_hash
+        TEXT created_at
+        TEXT account_status
+    }
+    user_role {
+        INTEGER user_id PK
+        INTEGER role_id PK
+    }
+    venue {
+        INTEGER venue_id PK
+        TEXT venue_name
+        TEXT address
+    }
+    venue ||--o{ event : "venue_id"
+    organization ||--o{ event : "organization_id"
+    user_account ||--o{ event : "created_by"
+    event ||--o{ event_audience : "event_id"
+    user_account ||--o{ event_cancellation : "cancelled_by"
+    event ||--o{ event_cancellation : "event_id"
+    category ||--o{ event_category : "category_id"
+    event ||--o{ event_category : "event_id"
+    event ||--o{ event_host : "event_id"
+    event ||--o{ favorite : "event_id"
+    user_account ||--o{ favorite : "user_id"
+    user_account ||--o{ membership_application : "reviewed_by"
+    organization ||--o{ membership_application : "organization_id"
+    user_account ||--o{ membership_application : "user_id"
+    organization_member ||--o{ membership_history : "organization_id,user_id"
+    organization_request ||--o{ membership_history : "legacy_request_id"
+    organization_application ||--o{ membership_history : "organization_application_id"
+    membership_application ||--o{ membership_history : "membership_application_id"
+    user_account ||--o{ membership_history : "actor_id"
+    user_account ||--o{ organization_application : "reviewed_by"
+    organization ||--o{ organization_application : "organization_id"
+    user_account ||--o{ organization_application : "user_id"
+    user_account ||--o{ organization_closure_request : "reviewed_by"
+    organization ||--o{ organization_closure_request : "organization_id"
+    user_account ||--o{ organization_closure_request : "user_id"
+    user_account ||--o{ organization_member : "user_id"
+    organization ||--o{ organization_member : "organization_id"
+    user_account ||--o{ organization_request : "reviewed_by"
+    organization ||--o{ organization_request : "organization_id"
+    user_account ||--o{ organization_request : "user_id"
+    event ||--o{ registration : "event_id"
+    user_account ||--o{ registration : "user_id"
+    role ||--o{ user_role : "role_id"
+    user_account ||--o{ user_role : "user_id"

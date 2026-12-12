@@ -1,0 +1,117 @@
+test_accounts_favorites_and_permissions (test_audit.AuditTests) ... ok
+test_admin_account_soft_delete_and_org_isolation (test_audit.AuditTests) ... ok
+test_admin_delegation_and_revocation (test_audit.AuditTests) ... ok
+test_behavior_deduplication_and_seed (test_audit.AuditTests) ... ok
+test_capacity_race_cancel_and_rejoin (test_audit.AuditTests) ... ok
+test_duplicate_cancel_capacity_and_status_races (test_audit.AuditTests) ... ok
+test_favorites_idempotent_and_search (test_audit.AuditTests) ... ok
+test_invalid_registration_states_and_identity (test_audit.AuditTests) ... ok
+test_nosql_outage_and_filtering (test_audit.AuditTests) ... ok
+test_publish_manage_moderate (test_audit.AuditTests) ... ok
+test_ranking_score_boundaries_and_state (test_audit.AuditTests) ... ok
+test_repeated_many_client_races (test_audit.AuditTests) ... ok
+test_transaction_rollback_on_late_failure (test_audit.AuditTests) ... ok
+test_accounts_favorites_and_permissions (test_system.PlatformTests) ... ok
+test_admin_delegation_and_revocation (test_system.PlatformTests) ... ok
+test_behavior_deduplication_and_seed (test_system.PlatformTests) ... ok
+test_capacity_race_cancel_and_rejoin (test_system.PlatformTests) ... ok
+test_publish_manage_moderate (test_system.PlatformTests) ... ok
+test_migration_preserves_backup_and_all_fk_actions (test_audit.StorageTests) ... ok
+test_window_boundaries (test_audit.StorageTests) ... ok
+test_backup_restore_preserves_both_stores (test_behavior_integrity.BehaviorIntegrityTests) ... ok
+test_corrupt_log_does_not_block_registration (test_behavior_integrity.BehaviorIntegrityTests) ... ok
+test_import_validates_before_writing (test_behavior_integrity.BehaviorIntegrityTests) ... ok
+test_incomplete_sql_schema_refuses_backup (test_behavior_integrity.BehaviorIntegrityTests) ... ok
+test_missing_behavior_store_refuses_backup (test_behavior_integrity.BehaviorIntegrityTests) ... ok
+test_naive_timestamp_is_controlled_error (test_behavior_integrity.BehaviorIntegrityTests) ... ok
+test_restart_does_not_reseed_missing_behavior (test_behavior_integrity.BehaviorIntegrityTests) ... 行為統計不可用：行為資料庫不存在，請初始化或從完整備份還原；既有資料保留，SQL 功能繼續服務。
+ok
+test_restart_preserves_unversioned_behavior (test_behavior_integrity.BehaviorIntegrityTests) ... 行為統計不可用：行為資料庫版本標記缺失或不支援，請從完整備份還原；既有資料保留，SQL 功能繼續服務。
+行為統計不可用：行為資料庫版本標記缺失或不支援，請從完整備份還原；既有資料保留，SQL 功能繼續服務。
+ok
+test_restore_rejects_corrupt_behavior_atomically (test_behavior_integrity.BehaviorIntegrityTests) ... ok
+test_accounts_listing_authorization (test_completion.CompletionTests) ... ok
+test_admin_survives_nosql_outage (test_completion.CompletionTests) ... ok
+test_archived_event_cannot_reopen_directly (test_completion.CompletionTests) ... ok
+test_invalid_calendar_rejected (test_completion.CompletionTests) ... ok
+test_reports_reconcile (test_completion.CompletionTests) ... ok
+test_creator_cannot_register_but_other_users_can (test_event_usability.EventUsabilityTests) ... ok
+test_custom_venue_reuse_and_edit_isolation (test_event_usability.EventUsabilityTests) ... ok
+test_database_rejects_creator_insert_and_rejoin (test_event_usability.EventUsabilityTests) ... ok
+test_failed_event_creation_rolls_back_venue (test_event_usability.EventUsabilityTests) ... ok
+test_invalid_venues_rejected_and_online_ignores_venue (test_event_usability.EventUsabilityTests) ... ok
+test_search_matches_venue_address_and_host_with_type_filter (test_event_usability.EventUsabilityTests) ... ok
+test_alias_does_not_expose_account_name (test_organization_requests.AudienceTests) ... ok
+test_approval_grants_only_organization_manager (test_organization_requests.AudienceTests) ... ok
+test_audience_cannot_be_moved_with_direct_sql (test_organization_requests.AudienceTests) ... ok
+test_cannot_restrict_personal_or_another_organization (test_organization_requests.AudienceTests) ... ok
+test_edit_after_member_leaves_preserves_registration (test_organization_requests.AudienceTests) ... ok
+test_members_only_allows_other_managers_and_members (test_organization_requests.AudienceTests) ... ok
+test_new_organization_rejection_and_approval (test_organization_requests.AudienceTests) ... ok
+test_parallel_approval_only_grants_once (test_organization_requests.AudienceTests) ... ok
+test_password_hash_and_session_invalidation (test_organization_requests.AudienceTests) ... ok
+test_pending_duplicate_and_private_history (test_organization_requests.AudienceTests) ... ok
+test_alias_does_not_expose_account_name (test_organization_requests.OrganizationRequestTests) ... ok
+test_approval_grants_only_organization_manager (test_organization_requests.OrganizationRequestTests) ... ok
+test_new_organization_rejection_and_approval (test_organization_requests.OrganizationRequestTests) ... ok
+test_parallel_approval_only_grants_once (test_organization_requests.OrganizationRequestTests) ... ok
+test_password_hash_and_session_invalidation (test_organization_requests.OrganizationRequestTests) ... ok
+test_pending_duplicate_and_private_history (test_organization_requests.OrganizationRequestTests) ... ok
+test_closure_blocks_unfinished_event_and_preserves_history (test_p2_applications.ApplicationTests) ... ok
+test_closure_withdrawal_and_rejection_restore_organization (test_p2_applications.ApplicationTests) ... ok
+test_concurrent_join_review_and_rollback (test_p2_applications.ApplicationTests) ... ok
+test_creation_approval_and_withdrawal (test_p2_applications.ApplicationTests) ... ok
+test_last_manager_cannot_resign_leave_or_be_deactivated (test_p2_applications.ApplicationTests) ... ok
+test_manager_can_resign_and_rejoin_as_member (test_p2_applications.ApplicationTests) ... ok
+test_review_permissions_and_promotion (test_p2_applications.ApplicationTests) ... ok
+test_simultaneous_departures_preserve_one_manager (test_p2_applications.ApplicationTests) ... ok
+test_closing_organization_can_edit_published_event_but_not_publish_draft (test_p3_event_handover.EventHandoverTests) ... ok
+test_current_manager_can_edit_published_event_after_creator_leaves (test_p3_event_handover.EventHandoverTests) ... ok
+test_operator_cannot_register_for_public_internal_event (test_p3_event_handover.EventHandoverTests) ... ok
+test_v5_upgrade_preserves_seeded_rows (test_p3_event_handover.EventHandoverTests) ... ok
+test_v6_upgrade_preserves_live_event (test_p3_event_handover.EventHandoverTests) ... ok
+test_legacy_rebuild_queries_only_selected_date_buckets (test_p4_popularity.DateIndexTests) ... ok
+test_rebuild_recovers_record_written_before_interruption (test_p4_popularity.DateIndexTests) ... ok
+test_popular_filters_before_pagination_and_ignores_favorites (test_p4_popularity.PopularityTests) ... ok
+test_rolling_window_and_eligible_unique_viewers (test_p4_popularity.PopularityTests) ... ok
+test_related_capacity_reduction_and_registration (test_p5_concurrency.ConcurrencyTests) ... ok
+test_related_event_cancellation_and_registration (test_p5_concurrency.ConcurrencyTests) ... ok
+test_related_registration_cancellation_releases_seat (test_p5_concurrency.ConcurrencyTests) ... ok
+test_t1_creation_rolls_back_all_writes (test_p5_concurrency.ConcurrencyTests) ... ok
+test_t2_final_seat (test_p5_concurrency.ConcurrencyTests) ... ok
+test_t3_distinct_managers_review_same_application (test_p5_concurrency.ConcurrencyTests) ... ok
+test_t4_final_two_managers_leave (test_p5_concurrency.ConcurrencyTests) ... ok
+test_business_history_soft_delete_policy (test_phase1.Phase1IntegrityTests) ... ok
+test_cancellation_metadata_preserves_history (test_phase1.Phase1IntegrityTests) ... ok
+test_every_foreign_key_action (test_phase1.Phase1IntegrityTests) ... ok
+test_history_rejects_unrelated_application (test_phase1.Phase1IntegrityTests) ... ok
+test_legacy_guards_reject_bad_dates_self_review_and_empty_reason (test_phase1.Phase1IntegrityTests) ... ok
+test_membership_application_target_cannot_be_swapped (test_phase1.Phase1IntegrityTests) ... ok
+test_membership_history_atomic_soft_remove_and_rejoin (test_phase1.Phase1IntegrityTests) ... ok
+test_pending_uniqueness_and_membership_domain (test_phase1.Phase1IntegrityTests) ... ok
+test_review_state_constraints_and_terminal_history (test_phase1.Phase1IntegrityTests) ... ok
+test_backup_validates_legacy_and_new_versions (test_phase1.Phase1Tests) ... ok
+test_duplicate_names_abort_upgrade_without_partial_changes (test_phase1.Phase1Tests) ... ok
+test_future_version_rejected_without_changes (test_phase1.Phase1Tests) ... ok
+test_late_migration_failure_restores_data_schema_and_version (test_phase1.Phase1Tests) ... ok
+test_legacy_application_values_are_preserved_without_invented_type (test_phase1.Phase1Tests) ... ok
+test_legacy_rows_preserved_and_upgrade_idempotent (test_phase1.Phase1Tests) ... ok
+test_new_schema_supports_phase2 (test_phase1.Phase1Tests) ... ok
+test_unknown_columns_refuse_to_discard_data (test_phase1.Phase1Tests) ... ok
+test_unversioned_nonempty_db_refuses_seed (test_phase1.Phase1Tests) ... ok
+test_v4_additive_upgrade_preserves_all_rows_and_schema (test_phase1.Phase1Tests) ... ok
+test_v4_missing_required_guard_rolls_back_upgrade (test_phase1.Phase1Tests) ... ok
+test_accounts_favorites_and_permissions (test_system.PlatformTests) ... ok
+test_admin_delegation_and_revocation (test_system.PlatformTests) ... ok
+test_behavior_deduplication_and_seed (test_system.PlatformTests) ... ok
+test_capacity_race_cancel_and_rejoin (test_system.PlatformTests) ... ok
+test_publish_manage_moderate (test_system.PlatformTests) ... ok
+test_pending_connection_burst (test_transport.TransportTests) ... ok
+
+----------------------------------------------------------------------
+Ran 106 tests in 82.626s
+
+OK
+已還原至 /var/folders/mv/zyry8px5243gktmtfcm69xmm0000gn/T/tmpwmztwm1p/restored
+已備份至 /var/folders/mv/zyry8px5243gktmtfcm69xmm0000gn/T/tmp2tm73w4b/valid.zip
+已還原至 /var/folders/mv/zyry8px5243gktmtfcm69xmm0000gn/T/tmp2tm73w4b/valid
