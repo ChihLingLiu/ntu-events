@@ -62,6 +62,6 @@ v6、v7 更新活動發布觸發器，以現任組織負責人判定管理資格
 
 ## 可重現的設計參考
 
-[實際 Schema／資料字典／關聯圖](schema-reference.md) 由 `python3 schema_docs.py` 根據目前 DDL 產生，含全部欄位、FK、索引及 CHECK／trigger。原已繳交 Proposal 不變。
+[實際 Schema／資料字典／關聯圖](schema-reference.md) 由 `python3 tools/schema_docs.py` 根據目前 DDL 產生，含全部欄位、FK、索引及 CHECK／trigger。原已繳交 Proposal 不變。
 
 行為紀錄讀取與匯入使用共同格式驗證；損壞資料不刪除、不跳過計算假分數，而是使統計標示不可用。備份不得把缺少 DBM 的目錄默認成空行為資料庫；還原必須先驗證完整備份。

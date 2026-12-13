@@ -80,7 +80,13 @@ class GenerationTests(unittest.TestCase):
         report = validate(restored, self.anchor)
         self.assertEqual(report["relational_sha256"], self.report["relational_sha256"])
         self.assertEqual(report["views"]["logical_sha256_sum"], self.report["views"]["logical_sha256_sum"])
-        with patch.dict(os.environ, {"NTU_DATA_DIR": str(restored)}), patch.object(api, "now", return_value=self.anchor):
+        # 排行視窗也固定在資料產生的基準時間，避免測試隨實際日期推移而失效。
+        original_window = analytics.window
+        anchored = self.anchor.replace(tzinfo=db.TAIPEI)
+        def fixed_window(days=analytics.RANKING_DAYS, at=None, *, rolling=False):
+            return original_window(days, at or anchored, rolling=rolling)
+        with patch.dict(os.environ, {"NTU_DATA_DIR": str(restored)}), patch.object(api, "now", return_value=self.anchor), \
+                patch.object(analytics, "window", fixed_window):
             server.initialize()
             status, result, _ = api.dispatch("GET", "/api/events", {"sort": "popular"}, {}, None)
             self.assertEqual(status, 200)

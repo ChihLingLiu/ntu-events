@@ -159,7 +159,7 @@ class StorageTests(unittest.TestCase):
     def test_migration_preserves_backup_and_all_fk_actions(self):
         with tempfile.TemporaryDirectory() as d:
             target=Path(d)/'restored'
-            backup.restore(Path(__file__).with_name('demo-backup.zip'),target)
+            backup.restore(Path(__file__).resolve().parent.parent/'demo-backup.zip',target)
             with patch.dict(os.environ,{'NTU_DATA_DIR':str(target)}):
                 with closing(db.connect()) as con:
                     names=[r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]

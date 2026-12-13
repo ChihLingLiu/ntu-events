@@ -5,7 +5,7 @@
 先用同一份資料目錄啟動過系統，確認 SQLite 與 DBM 都已建立。從專案根目錄執行：
 
 ```bash
-python3 p7_analysis.py > /tmp/ntu-p7-analysis.json
+python3 tools/p7_analysis.py > /tmp/ntu-p7-analysis.json
 ```
 
 使用自訂資料目錄時，執行啟動與分析指令都須指定相同的 `NTU_DATA_DIR`。分析程式使用 SQLite 唯讀查詢交易和既有熱門榜服務。舊備份的 DBM 日期索引可能在首次查詢時自動建立。
@@ -57,7 +57,7 @@ O3、O4 都透過 `memberships.set_membership()` 更新成員並寫入 `membersh
 
 ## A1–A5 分析口徑
 
-SQL 定義和輸出欄位見 [分析程式](../p7_analysis.py)。時間一律使用臺北時間。A2、A3、A5 的期間從 12 個完整月份前的月初起，到執行時間為止。A4 只用完整月份。
+SQL 定義和輸出欄位見 [分析程式](../tools/p7_analysis.py)。時間一律使用臺北時間。A2、A3、A5 的期間從 12 個完整月份前的月初起，到執行時間為止。A4 只用完整月份。
 
 | 項目 | 指標與例外 | 營運用途 |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ SQL 定義和輸出欄位見 [分析程式](../p7_analysis.py)。時間一律使
 
 ## P6 Large 驗收結果
 
-使用 P6 Large（種子 11507，基準日 2026-12-06），資料包含 6,000 場活動、204,195 筆報名與 500,000 筆瀏覽紀錄。以 `NTU_DATA_DIR="$PWD/p6-data/large" python3 p7_analysis.py` 執行，五項分析均成功輸出。
+使用 P6 Large（種子 11507，基準日 2026-12-06），資料包含 6,000 場活動、204,195 筆報名與 500,000 筆瀏覽紀錄。以 `NTU_DATA_DIR="$PWD/p6-data/large" python3 tools/p7_analysis.py` 執行，五項分析均成功輸出。
 
 | 分析 | 輸出列數 | 單位 |
 | --- | ---: | --- |

@@ -93,7 +93,7 @@ class BehaviorIntegrityTests(unittest.TestCase):
 
     def test_restore_rejects_corrupt_behavior_atomically(self):
         out=Path(self.temp.name)/'broken.zip';target=Path(self.temp.name)/'restored'
-        with zipfile.ZipFile(Path(__file__).with_name('demo-backup.zip')) as old,zipfile.ZipFile(out,'w') as new:
+        with zipfile.ZipFile(Path(__file__).resolve().parent.parent/'demo-backup.zip') as old,zipfile.ZipFile(out,'w') as new:
             new.writestr('events.sqlite3',old.read('events.sqlite3'))
             new.writestr('behavior.json',json.dumps({'seed/version':'1','log/invalid':'[]'}))
         with self.assertRaises(ValueError):backup.restore(out,target)

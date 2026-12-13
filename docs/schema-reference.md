@@ -1,6 +1,6 @@
 # 實際 Schema 與資料字典
 
-由 `python3 schema_docs.py` 從 schema.sql／integrity.sql／integrity_v5.sql／integrity_v7.sql 在記憶體重建後產生，不讀寫使用中的資料庫。
+由 `python3 tools/schema_docs.py` 從 sql/ 下的 schema.sql／integrity.sql／integrity_v5.sql／integrity_v7.sql 在記憶體重建後產生，不讀寫使用中的資料庫。
 
 DDL SHA-256: `0bb1c8c9b259020e30dabf5eaea7dfd054bba09eed68e1408ad290f287647159`
 

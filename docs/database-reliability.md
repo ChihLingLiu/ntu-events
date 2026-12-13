@@ -59,7 +59,7 @@
 
 ## 測試與未驗證事項
 
-本輪新增測試全部使用臨時目錄。先觀察壞紀錄、缺庫、重啟補造、缺 schema 的失敗，再修正程式；沒有清空使用中的資料。最終完整執行結果記錄於 [tests-reliability.txt](tests-reliability.txt)。
+本輪新增測試全部使用臨時目錄。先觀察壞紀錄、缺庫、重啟補造、缺 schema 的失敗，再修正程式；沒有清空使用中的資料。最終完整執行結果記錄於 [tests-reliability.txt](test-logs/tests-reliability.txt)。
 
 `python3 -m unittest discover -v` 實際結果：**40 次測試執行全部通過，52.120 秒**。包含本輪 9 個新測試方法；既有測試匯入／繼承導致 10 次重複執行，因此總計 30 個獨立方法，不能宣稱 40 種獨立情境。測試包含真正平行 HTTP 報名、權限、日期約束、FK 遷移與兩庫備份還原。
 

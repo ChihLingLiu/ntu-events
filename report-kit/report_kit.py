@@ -21,6 +21,7 @@ from pathlib import Path
 KIT = Path(__file__).resolve().parent
 ROOT = KIT.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tools"))
 
 STAMP = datetime.now().strftime("%Y-%m-%d %H:%M")
 HEADER = f"> 由 `report-kit/report_kit.py` 於 {STAMP} 依目前程式自動產生，請勿手改；要更新就重跑腳本。\n\n"

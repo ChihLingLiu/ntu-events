@@ -21,7 +21,7 @@ def validate_sql(con):
     if version == 0:
         raise ValueError("備份缺少支援的資料庫版本")
     with closing(sqlite3.connect(":memory:")) as expected:
-        expected.executescript((Path(__file__).parent / "schema.sql").read_text(encoding="utf-8"))
+        expected.executescript((Path(__file__).parent / "sql" / "schema.sql").read_text(encoding="utf-8"))
         for table, required in expected_columns(expected, version).items():
             actual = {row[1] for row in con.execute(f'PRAGMA table_info("{table}")')}
             if not required <= actual:

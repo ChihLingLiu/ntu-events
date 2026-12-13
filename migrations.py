@@ -6,6 +6,7 @@ from pathlib import Path
 
 SCHEMA_VERSION = 7
 ROOT = Path(__file__).resolve().parent
+SQL_DIR = ROOT / 'sql'
 V3_TABLES = {'event_host', 'organization_request', 'event_audience'}
 V4_TABLES = {'organization_application', 'membership_application',
              'organization_closure_request', 'membership_history', 'event_cancellation'}
@@ -30,7 +31,7 @@ def execute_script(con, script):
 
 
 def canonical_schema():
-    script = '\n'.join((ROOT / name).read_text(encoding='utf-8') for name in ('schema.sql', 'integrity.sql', 'integrity_v5.sql', 'integrity_v7.sql'))
+    script = '\n'.join((SQL_DIR / name).read_text(encoding='utf-8') for name in ('schema.sql', 'integrity.sql', 'integrity_v5.sql', 'integrity_v7.sql'))
     return script
 
 
@@ -97,8 +98,8 @@ def migrate(con, seed=None):
                 if con.execute('PRAGMA integrity_check').fetchone()[0] != 'ok' or con.execute('PRAGMA foreign_key_check').fetchone():
                     raise ValueError('既有資料完整性或外鍵驗證失敗，已停止 migration')
                 if version == 4:
-                    execute_script(con, (ROOT / 'integrity_v5.sql').read_text(encoding='utf-8'))
-                execute_script(con, (ROOT / 'integrity_v7.sql').read_text(encoding='utf-8'))
+                    execute_script(con, (SQL_DIR / 'integrity_v5.sql').read_text(encoding='utf-8'))
+                execute_script(con, (SQL_DIR / 'integrity_v7.sql').read_text(encoding='utf-8'))
             required_objects = {(r[0], r[1]): r[2] for r in expected.execute(
                 "SELECT type,name,sql FROM sqlite_master WHERE type IN ('index','trigger') AND sql IS NOT NULL")}
             actual_objects = {(r[0], r[1]): r[2] for r in con.execute(
