@@ -1,4 +1,7 @@
 """Build an isolated NTU Events dataset using the existing schema and DBM format."""
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parent.parent))  # 專案根目錄，供 import db、api 等模組
 import argparse
 import itertools
 import json

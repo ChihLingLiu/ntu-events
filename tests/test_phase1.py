@@ -9,7 +9,7 @@ from unittest.mock import patch
 import db
 from migrations import SCHEMA_VERSION
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).resolve().parent.parent
 NEW_TABLES = {'organization_application', 'membership_application',
               'organization_closure_request', 'membership_history', 'event_cancellation'}
 
@@ -47,7 +47,7 @@ class Phase1Tests(unittest.TestCase):
 
     def test_v4_additive_upgrade_preserves_all_rows_and_schema(self):
         with closing(db.connect()) as c, c:
-            c.executescript((ROOT/'schema.sql').read_text() + '\n' + (ROOT/'integrity.sql').read_text())
+            c.executescript((ROOT/'sql'/'schema.sql').read_text() + '\n' + (ROOT/'sql'/'integrity.sql').read_text())
             db._seed(c)
             from migrations import _baseline
             _baseline(c)
@@ -65,7 +65,7 @@ class Phase1Tests(unittest.TestCase):
 
     def test_v4_missing_required_guard_rolls_back_upgrade(self):
         with closing(db.connect()) as c, c:
-            c.executescript((ROOT/'schema.sql').read_text() + '\n' + (ROOT/'integrity.sql').read_text())
+            c.executescript((ROOT/'sql'/'schema.sql').read_text() + '\n' + (ROOT/'sql'/'integrity.sql').read_text())
             c.execute('DROP TRIGGER membership_preserve')
             c.execute('PRAGMA user_version=4')
             before = self.snapshot(c)

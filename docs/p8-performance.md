@@ -3,7 +3,7 @@
 執行以下指令。預設讀取 `data/events.sqlite3`，若使用 P6 提供的資料目錄，請設定 `NTU_DATA_DIR`。指定基準時間可重複量測相同期間。
 
 ```bash
-python3 p8_benchmark.py --as-of 2026-12-06T13:00:00
+python3 tools/p8_benchmark.py --as-of 2026-12-06T13:00:00
 ```
 
 原始 SQLite 以唯讀模式開啟，再複製到記憶體。每個實驗從同一快照做兩份副本，分別保留原有索引或增加候選索引。兩邊都執行 `ANALYZE`，各暖機一輪，預設量測九輪並比較所有查詢輸出。計時包含取得結果的時間。每個方案會列出代表參數的 `EXPLAIN QUERY PLAN`、耗時區間、中位數與資料庫已使用頁面差。頁面差包含資料庫頁配置與統計資料的變動。
@@ -29,7 +29,7 @@ python3 p8_benchmark.py --as-of 2026-12-06T13:00:00
 環境為 macOS 14.6 arm64、Python 3.13.5、SQLite 3.50.1。使用 P6 Large，種子 11507，基準日為臺北時間 2026-12-06。資料包含 6,000 場活動、10,074 筆活動分類關聯及 204,195 筆報名。暖機一輪，計時九輪。
 
 ```bash
-NTU_DATA_DIR="$PWD/p6-data/large" python3 p8_benchmark.py --as-of 2026-12-06T00:00:00
+NTU_DATA_DIR="$PWD/p6-data/large" python3 tools/p8_benchmark.py --as-of 2026-12-06T00:00:00
 ```
 
 | 實驗 | 每輪查詢數 | 原版中位數 | 加索引中位數 | 耗時下降 | 已用頁面差 | 結果列數 |

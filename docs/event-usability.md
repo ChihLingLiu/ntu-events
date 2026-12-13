@@ -27,7 +27,7 @@
 
 ## 驗證
 
-`python3 -m unittest discover -v`：46 次測試執行全部通過，48.793 秒。包含本輪新增 6 個方法，總共 36 個獨立方法；10 次為既有匯入／繼承測試的重複執行。完整輸出見 [tests-usability.txt](tests-usability.txt)。
+`python3 -m unittest discover -v`：46 次測試執行全部通過，48.793 秒。包含本輪新增 6 個方法，總共 36 個獨立方法；10 次為既有匯入／繼承測試的重複執行。完整輸出見 [tests-usability.txt](test-logs/tests-usability.txt)。
 
 新增驗證涵蓋：建立者被拒而他人可報名、直接 SQL 自報名與重新報名遭拒、自訂場地重用與修改隔離、非法長度／空白拒絕、線上活動不建立場地、地點／地址／個人主辦搜尋、形式篩選，以及 API 發布後段失敗時 venue 和 event 都 rollback。JavaScript 與 Python 語法、git diff --check 通過。
 

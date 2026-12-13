@@ -26,7 +26,7 @@ python3 -m unittest discover -v
 | 取消報名 vs. 報名 | 容量 1 且已滿。先取消原報名，另一人搶釋出的席次。 | 200、200 | 原列為 Cancelled 且有取消時間，另一人 Confirmed。 |
 | 取消活動 vs. 報名 | Published、容量 2，已有一筆報名。先取消活動，另一人嘗試報名。 | 200、409 | 活動為 Cancelled，原報名留存，未新增報名。 |
 
-開發前完整基線 99/99（71.012 秒），P5 專項 7/7（12.846 秒），開發後完整回歸 106/106（82.626 秒）。測試輸出見 [開發前基線](tests-p5-baseline.txt)、[P5 專項](tests-p5-specialized.txt)、[完整回歸](tests-p5-regression.txt)。舊版測試原有的同時送出請求、重複報名、活動更新、回滾及權限案例繼續執行。
+開發前完整基線 99/99（71.012 秒），P5 專項 7/7（12.846 秒），開發後完整回歸 106/106（82.626 秒）。測試輸出見 [開發前基線](test-logs/tests-p5-baseline.txt)、[P5 專項](test-logs/tests-p5-specialized.txt)、[完整回歸](test-logs/tests-p5-regression.txt)。舊版測試原有的同時送出請求、重複報名、活動更新、回滾及權限案例繼續執行。
 
 ## 雙前端手動 Demo（T2）
 

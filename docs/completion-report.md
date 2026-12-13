@@ -15,7 +15,7 @@
 
 ## 驗證結果
 
-`python3 -m unittest discover -v`：**31 次測試執行，全部通過，41.085 秒**。其中 unittest discovery 會重複執行繼承／匯入的原五項案例；不是 31 種獨立情境（實際 21 種）。完整輸出見 [tests-completion.txt](tests-completion.txt)。
+`python3 -m unittest discover -v`：**31 次測試執行，全部通過，41.085 秒**。其中 unittest discovery 會重複執行繼承／匯入的原五項案例；不是 31 種獨立情境（實際 21 種）。完整輸出見 [tests-completion.txt](test-logs/tests-completion.txt)。
 
 新增五項測試先觀察到缺功能或缺約束的失敗，再實作後通過。HTTP 併行測試初次有 TCP Connection reset；確認 Python 預設等候佇列為 5，32 個待接連線可重現該問題。改為 64 後突發連線及完整原搶位測試均通過；這是傳輸層處理，SQLite BEGIN IMMEDIATE／容量約束保持不變。
 

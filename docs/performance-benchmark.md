@@ -17,4 +17,4 @@ preaggregate 1.215 ms [(3, 0, 0, 'MATERIALIZE counts'), (10, 3, 0, 'SCAN registr
 
 既有其他索引：event(status,start_time,event_id)、event(created_by,event_id)、event(organization_id,event_id)、event_category(category_id,event_id)、favorite(event_id,created_at)、organization_member(user_id,member_role)，以及 PK/UNIQUE 自動索引。未因候選清單而全部新增。DBM 查詢為掃描，沒有二級索引或 EXPLAIN；大規模 NoSQL、百萬筆 SQL 與高寫入負載：NOT VERIFIED。
 
-重現：在新 NTU_DATA_DIR 執行 `NTU_SEED_DATE=2026-11-28 python3 benchmark.py`。實際數字依硬體、SQLite 版本與分析統計而變；舊 README 數字已由此次測量取代。
+重現：在新 NTU_DATA_DIR 執行 `NTU_SEED_DATE=2026-11-28 python3 tools/benchmark.py`。實際數字依硬體、SQLite 版本與分析統計而變；舊 README 數字已由此次測量取代。

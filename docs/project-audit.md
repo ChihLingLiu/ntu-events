@@ -59,7 +59,7 @@ PASS 代表本次有程式與測試證據；PARTIAL 表示有功能但仍有限�
 
 ## 實際測試與效能
 
-執行 `python3 -m unittest test_audit.AuditTests test_audit.StorageTests -v`，最終結果見 tests-result.txt。包含原 5 項 HTTP 整合、新增 8 項 API 回歸及 2 項儲存測試。程式語法亦經 compileall 驗證。測試中的真實併行含 6 clients × 5 回合，另有同帳號、取消、容量及狀態競爭。
+執行 `python3 -m unittest test_audit.AuditTests tests.test_audit.StorageTests -v`，最終結果見 tests-result.txt。包含原 5 項 HTTP 整合、新增 8 項 API 回歸及 2 項儲存測試。程式語法亦經 compileall 驗證。測試中的真實併行含 6 clients × 5 回合，另有同帳號、取消、容量及狀態競爭。
 
 舊備份 migration 測試逐列比對全部 11 張業務表，保留 14,346 筆報名與 9,509 筆收藏，重複初始化不重複 seed。SQLite ANALYZE 統計會重建，非業務資料遺失。測試最初曾因本機 socket 權限及測試 fixture／URL 編碼問題失敗，調整執行權限與隔離 fixture 後重新驗證，未把失敗當通過。
 

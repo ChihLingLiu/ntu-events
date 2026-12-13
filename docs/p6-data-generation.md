@@ -15,10 +15,10 @@
 從專案根目錄執行，每個 `--output` 指定尚未存在的目錄。以下是本次實測指令。
 
 ```sh
-python3 generate_data.py --size small  --seed 11507 --date 2026-12-06 --output p6-data/small-verified
-python3 generate_data.py --size medium --seed 11507 --date 2026-12-06 --output p6-data/medium
-python3 generate_data.py --size large  --seed 11507 --date 2026-12-06 --output p6-data/large
-python3 generate_data.py --size large  --seed 11507 --date 2026-12-06 --output p6-data/large-repeat
+python3 tools/generate_data.py --size small  --seed 11507 --date 2026-12-06 --output p6-data/small-verified
+python3 tools/generate_data.py --size medium --seed 11507 --date 2026-12-06 --output p6-data/medium
+python3 tools/generate_data.py --size large  --seed 11507 --date 2026-12-06 --output p6-data/large
+python3 tools/generate_data.py --size large  --seed 11507 --date 2026-12-06 --output p6-data/large-repeat
 ```
 
 `--size` 與 `--output` 為必填，`--seed` 為整數，預設 11507。基準日 `--date` 指臺北時間當日 00:00，接受 2000～2099 年的 ISO 日期，預設 2026-12-06。日期影響時間窗，種子影響抽樣。四個展示帳號沿用原有密碼及隨機 salt；SQL 邏輯指紋以固定值代表這四列的密碼雜湊。DBM 行為鍵由時間及固定序號組成，內容指紋與 DBM 實體排序無關。比對時使用同一份程式版本及 Python 環境。
@@ -28,7 +28,7 @@ python3 generate_data.py --size large  --seed 11507 --date 2026-12-06 --output p
 ## 模型與分布
 
 - 以既有 migration 安裝 v7。安裝完成後才在開啟 FK、recursive triggers 的 SQLite 連線中執行單一生成交易。沿用展示帳號、分類、場地、活動模板與既有活動建立和成員歷程函式。批次插入帳號、報名與收藏。DBM 使用既有鍵值格式，以單次開啟串流寫入，P4 日索引沿用既有方式在需要時建立。
-- 真實公開活動欄位僅沿用既有資料來源，收錄基準日之前已開放報名的既有三場外部活動。這些場次沒有合成的站內報名及瀏覽。原 seed 中的角色、組織授權、其他活動、互動及 P6 新增資料皆為模擬。使用者郵件使用 `ntu.example`，新增帳號無登入密碼。來源與官方場次見 [DATA.md](../DATA.md)。
+- 真實公開活動欄位僅沿用既有資料來源，收錄基準日之前已開放報名的既有三場外部活動。這些場次沒有合成的站內報名及瀏覽。原 seed 中的角色、組織授權、其他活動、互動及 P6 新增資料皆為模擬。使用者郵件使用 `ntu.example`，新增帳號無登入密碼。來源與官方場次見 [DATA.md](DATA.md)。
 - 組織成立由 Operator 審核。組織活動由創始 Manager 建立，加入與升任由組織內 Manager 審核。包含核准、拒絕、撤回、待審與不同審核天數。離開保留原 membership 與歷程。關閉流程安排在活動完成後，核准關閉的組織由 Operator 結束待審申請。
 - 組織規模與活動量以偏態權重抽樣，學期間的歷史活動密度比寒暑假高。活動以不同主題、個人或組織主辦、公開或成員限定分布。模擬熱門程度會影響使用率、收藏與瀏覽；活躍者在公開活動中較常被抽到。額滿活動的早期取消先釋位，才插入後續報名。取消活動保留當時合理的報名及瀏覽。
 - 瀏覽事件具不同熱度，常客較易重複造訪同一場活動，瀏覽者及活動在 SQL 皆可查得。瀏覽分布跨越 168 小時邊界。Medium 的活動 200 有 362 次瀏覽、145 名不同瀏覽者；Large 的活動 6000 有 17 名不同瀏覽者及 3 次重複瀏覽。
@@ -76,7 +76,7 @@ python3 -m unittest test_p6_generation -v
 python3 -m unittest discover -v
 ```
 
-完整基線 106/106（81.607 秒），P6 專項 6/6（4.231 秒），完整回歸 112/112（89.935 秒），包含 P5 的 7 個並行與回滾測試。測試紀錄見 [基線輸出](tests-p6-baseline.txt)、[P6 專項輸出](tests-p6-specialized.txt)、[回歸輸出](tests-p6-regression.txt)。專項涵蓋相同種子重生、既有與正式路徑拒絕、模擬生成中斷、可攜備份／還原、還原後 P4 排行，以及注入孤立 DBM 瀏覽後拒絕驗證。
+完整基線 106/106（81.607 秒），P6 專項 6/6（4.231 秒），完整回歸 112/112（89.935 秒），包含 P5 的 7 個並行與回滾測試。測試紀錄見 [基線輸出](test-logs/tests-p6-baseline.txt)、[P6 專項輸出](test-logs/tests-p6-specialized.txt)、[回歸輸出](test-logs/tests-p6-regression.txt)。專項涵蓋相同種子重生、既有與正式路徑拒絕、模擬生成中斷、可攜備份／還原、還原後 P4 排行，以及注入孤立 DBM 瀏覽後拒絕驗證。
 
 ## 用生成資料操作網站
 

@@ -6,7 +6,7 @@ SQLite WAL，每個 HTTP 請求獨立連線。`api.dispatch` 對寫入先 `BEGIN
 
 取消活動保留 Confirmed/Cancelled 歷史，不再接受新報名；有效參與報表依活動狀態篩選。停用帳號不刪除歷史。Admin 可呼叫 `POST /api/admin/accounts/status`，JSON 為 `{"user_id":4,"account_status":"Suspended"}`；此管理 API 尚無前端按鈕。每次請求重讀狀態，既有 session 立即失去受限操作權。
 
-執行 `python3 -m unittest test_audit.AuditTests -v`。測試含 6 個獨立 HTTP clients 搶 2 席、5 回合，共 30 個同步請求；另含同帳號重送、取消對報名、容量修改對報名、活動取消對報名。Barrier 同步啟動，非依序送出。
+執行 `python3 -m unittest tests.test_audit.AuditTests -v`。測試含 6 個獨立 HTTP clients 搶 2 席、5 回合，共 30 個同步請求；另含同帳號重送、取消對報名、容量修改對報名、活動取消對報名。Barrier 同步啟動，非依序送出。
 
 展示：正常視窗與無痕視窗登入 student、student2，開活動 1，同按報名，只有一人成功。以名單及 SQLite 有效報名數交叉確認；取消後讓另一人報名。前端 8 秒刷新不記瀏覽。真實雙瀏覽器操作需小組現場演練，HTTP 並行通過不代表已人工驗證畫面。
 

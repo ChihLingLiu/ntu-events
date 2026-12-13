@@ -43,7 +43,7 @@ class EventHandoverTests(unittest.TestCase):
     def test_v5_upgrade_preserves_seeded_rows(self):
         with closing(sqlite3.connect(":memory:")) as conn:
             for name in ("schema.sql", "integrity.sql", "integrity_v5.sql"):
-                conn.executescript((migrations.ROOT / name).read_text(encoding="utf-8"))
+                conn.executescript((migrations.SQL_DIR / name).read_text(encoding="utf-8"))
             db._seed(conn)
             conn.execute("PRAGMA user_version=5")
             conn.commit()
@@ -93,7 +93,7 @@ class EventHandoverTests(unittest.TestCase):
         eid = self.request(2, "POST", "/api/events", payload)["event"]["event_id"]
         with closing(db.connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
-            migrations.execute_script(conn, (migrations.ROOT / "integrity_v6.sql").read_text(encoding="utf-8"))
+            migrations.execute_script(conn, (migrations.SQL_DIR / "integrity_v6.sql").read_text(encoding="utf-8"))
             conn.execute("PRAGMA user_version=6")
             before = tuple(conn.execute("SELECT * FROM event WHERE event_id=?", (eid,)).fetchone())
         db.init_db()
